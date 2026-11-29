@@ -1,5 +1,6 @@
 {
   "checkedAtLocal": "2026-11-28",
+  "lastRecheckedAtUtc": "2026-11-29T02:32:31Z",
   "source": {
     "service": "Supabase",
     "schema": "public",
@@ -82,7 +83,7 @@
           "snapshot",
           "updated_at"
         ],
-        "note": "Both global snapshots now match source canonically; previous D1 values are preserved in private R2 objects with verified hashes"
+        "note": "Both global snapshots were re-synced after the live source advanced; latest D1 values match source byte-for-byte by SHA-256, with the immediately previous D1 values backed up in private R2 and local gitignored files"
       },
       {
         "table": "entrel_user_library_snapshot_v259",
@@ -143,15 +144,18 @@
     {
       "table": "entrel_app_snapshot_v257 and entrel_app_snapshot_v260",
       "rows": 2,
-      "canonicalContentDifferencesAfterSync": 0,
+      "byteDifferencesAfterLatestSync": 0,
+      "sourceUpdatedAt": "2026-11-29T02:18:30.012381Z",
+      "verifiedAtUtc": "2026-11-29T02:32:31Z",
       "oldD1OriginalsPreserved": 2,
-      "status": "source and D1 match canonically"
+      "additionalPreUpdateD1Backups": 2,
+      "status": "latest source and D1 snapshot bytes have identical SHA-256; every prior D1 value remains preserved"
     }
   ],
   "backups": {
     "location": ".migration-private/",
     "gitignored": true,
-    "includes": "pre-update and pre-insert source/D1 rows for changes in this reconciliation; large snapshots are also archived in private R2 with read-back hashes"
+    "includes": "pre-update and pre-insert source/D1 rows for changes in this reconciliation; latest pre-update global snapshot rows are preserved in private R2 and gitignored local files; large snapshots are also archived in private R2 with read-back hashes"
   },
   "limitations": [
     "Row-count equality is a point-in-time result while Supabase production remains active.",

@@ -1,17 +1,17 @@
 {
   "worker": "entrelinhas-api-staging",
   "environment": "staging",
-  "sourceCommit": "e97f972c7be47d34d052c067780f677bce598abc",
+  "sourceCommit": "b9023c878287ad7b37457af5b8e09e08ad716557",
   "pullRequestUrl": "https://github.com/lucasviniciusfk-dot/EntreLinhas/pull/4",
-  "versionNumber": 25,
-  "versionId": "c1f57051-4c46-4f9a-a84a-bb5ce80b7d57",
-  "deploymentId": "16097246-3a71-4412-95a3-a749a286f419",
+  "versionNumber": 26,
+  "versionId": "7ac38966-ad7c-47be-92b5-280fcb01201d",
+  "deploymentId": "04c0e6e5-49e0-4901-8e05-3926affb8567",
   "trafficPercent": 100,
-  "rollbackVersionId": "60ac675e-e4d1-4fac-af8a-ba28b1897835",
-  "publishedAtUtc": "2026-11-29T00:10:23.889053Z",
-  "publishedAtLocal": "2026-11-28T21:10:23.889053-03:00",
+  "rollbackVersionId": "c1f57051-4c46-4f9a-a84a-bb5ce80b7d57",
+  "publishedAtUtc": "2026-11-29T02:20:05.262841Z",
+  "publishedAtLocal": "2026-11-28T23:20:05.262841-03:00",
   "compatibilityDate": "2026-11-09",
-  "sourceAssembly": "All 11 Worker modules were uploaded from the checked-out e97f972 commit.",
+  "sourceAssembly": "All 11 Worker modules were uploaded from the checked-out b9023c8 commit.",
   "modules": [
     "worker.mjs",
     "achievement-catalog.mjs",
@@ -48,6 +48,8 @@
   "observabilityPreserved": true,
   "remoteChecks": {
     "healthStatus": 200,
+    "unauthenticatedLibrarySnapshot": 401,
+    "unauthenticatedUserSnapshot": 401,
     "unauthenticatedChallengeList": 401,
     "unauthenticatedAdminChallengeQueue": 401,
     "previewCorsPreflight": 204,
@@ -55,13 +57,13 @@
     "corsAuthorizationContentTypeIfMatch": true
   },
   "localChecks": {
-    "npmTestPassed": 48,
+    "npmTestPassed": 51,
     "npmTestFailed": 0,
     "npmRunCheckParsed": 264
   },
   "githubChecks": {
-    "actionsRunId": 46205652725,
-    "actionsValidatedCommit": "f5157c11b65a050dfaa47b4a92ea346047c7f3e1",
+    "actionsRunId": 46215157891,
+    "actionsValidatedCommit": "b9023c878287ad7b37457af5b8e09e08ad716557",
     "actionsConclusion": "success",
     "actionsJobsStarted": true,
     "previousCancelledRunId": 43097962263,
@@ -70,11 +72,16 @@
   },
   "databaseChanges": {
     "stagingMigrationsApplied": false,
-    "stagingRowsChanged": false,
+    "stagingRowsChanged": true,
+    "stagingSupportRowsInserted": 3,
+    "largeSnapshotsArchivedInR2": 3,
+    "postDeploymentGlobalSnapshotsResynced": 2,
+    "postDeploymentSnapshotVerification": "source and D1 bytes match by SHA-256 after guarded updates and pre-update backups",
+    "latestSourceSnapshotUpdatedAtUtc": "2026-11-29T02:18:30.012381Z",
     "productionChanged": false
   },
   "realGoogleSessionTest": "user-reported passed; no downloadable report captured in the isolated browser session",
   "realGoogleSessionArtifactCaptured": false,
-  "previousDeploymentId": "77daf7d3-b577-45ab-a4e7-4451e1ad8df8",
-  "versionNumberBefore": 24
+  "previousDeploymentId": "16097246-3a71-4412-95a3-a749a286f419",
+  "versionNumberBefore": 25
 }

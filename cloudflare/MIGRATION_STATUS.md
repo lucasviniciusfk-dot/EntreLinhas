@@ -194,3 +194,22 @@ Esta seção atualiza os números do levantamento de 2026-11-11. A origem Supaba
 - A origem Supabase continua ativa, então as contagens são fotografias de cada verificação. Nenhuma gravação foi feita no Supabase ou em produção.
 
 O usuário relatou que o teste Google real na versão 25 passou; não há artefato independente do resultado. **A migração ainda não está pronta para cutover; a PR #4 permanece draft.**
+
+## Publicação da exportação de snapshots grandes em staging — 2026-11-28
+
+- O commit `b9023c878287ad7b37457af5b8e09e08ad716557` adiciona a rota autenticada `GET /api/v1/me/snapshots/library-v259`; ela consulta o índice pelo ID validado do usuário, verifica manifesto, cada parte e o hash completo antes de exportar.
+- O Worker `entrelinhas-api-staging` recebeu a versão 26 `7ac38966-ad7c-47be-92b5-280fcb01201d`, deployment `04c0e6e5-49e0-4901-8e05-3926affb8567`, com 100% do tráfego de staging. A versão 25 `c1f57051-4c46-4f9a-a84a-bb5ce80b7d57` é o rollback de código.
+- Os 11 módulos foram enviados a partir do commit da PR. Os bindings D1/R2/Supabase Auth, compatibilidade `2026-11-09`, logs e traces permaneceram. `/health` retornou 200; as duas rotas de snapshot sem sessão retornaram 401.
+- `npm test` passou 51/51; `npm run check` analisou 264 scripts/módulos. GitHub Actions run `46215157891` passou em `npm ci`, `npm run check` e `npm test`; os dois previews Netlify para o head `b9023c8` passaram.
+- O usuário informou que o teste Google e os fluxos de arquivo na versão 25 deram certo. Não houve relatório exportado, e não recebemos uma sessão de teste para a nova rota de snapshot.
+- O deploy alterou apenas código de staging; não aplicou migrations nem alterou dados durante a publicação. A reconciliação de dados e os três índices de arquivo foram registrados acima. Supabase e produção não foram alterados.
+
+A PR #4 permanece draft. O cutover depende da comparação byte a byte dos 1.089 objetos R2 ativos e da migração/validação dos fluxos ainda legados descritos na matriz.
+
+## Re-sincronização de snapshots globais — 2026-11-28 (UTC 2026-11-29)
+
+- A origem Supabase atualizou novamente os registros `global` de `entrel_app_snapshot_v257` e `entrel_app_snapshot_v260` enquanto a reconciliação estava em andamento.
+- Antes de atualizar o staging, os dois valores atuais do D1 foram salvos em `.migration-private/` e em objetos privados do R2; as cópias do R2 foram baixadas de volta e verificadas por SHA-256.
+- As duas linhas do D1 foram atualizadas com condição sobre o estado anterior e o `updated_at` da origem. A verificação posterior comparou os bytes completos por SHA-256: ambos iguais; o timestamp gravado foi `2026-11-29T02:18:30.012381Z`.
+- Apenas D1/R2 de staging foram alterados. A origem Supabase e a produção não receberam gravações.
+- O usuário relatou que Google e arquivos passaram na versão 25. Esse resultado é registrado como relato; falta validar com a sessão real a rota `library-v259` publicada na versão 26.
