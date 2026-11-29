@@ -179,11 +179,18 @@ Esta seção atualiza os números do levantamento de 2026-11-11. A origem Supaba
 - Em `ranking_snapshots`, 20 linhas mais novas foram atualizadas com backup e condição sobre os valores anteriores. A verificação completa das 1.777 linhas encontrou zero divergências.
 - Um detalhe de `admin_logs` que estava truncado como prefixo foi completado a partir da origem, após backup; um novo log encontrado na varredura final também foi inserido. A contagem atual ficou 5.239 e o campo `detalhe` bate nas 5.239 linhas.
 
-### Diferenças históricas ainda abertas
+### Reconciliação de snapshots — 2026-11-28
 
-- `entrel_app_snapshot_v257` e `entrel_app_snapshot_v260`: um snapshot divergente em cada tabela, com timestamp mais novo na origem e estrutura adicional no D1. Nenhum foi sobrescrito.
-- `entrel_user_library_snapshot_v259`: cinco das 12 linhas continuam com conteúdo canônico diferente. Uma origem tem 4.687.651 caracteres, acima do limite de 2 MB por linha do D1. O arquivo precisa de preservação em R2 e de um leitor compatível antes de migrar esse domínio.
-- A auditoria de 11-11 apontou três diferenças adicionais em `entrel_user_snapshot_v260`; elas precisam de nova comparação. O snapshot truncado daquele conjunto permanece preservado no R2 com hash verificado.
-- A checagem de 1.089 objetos ativos no R2 continua baseada em tamanho, sem comparação byte a byte. Vários fluxos do frontend, push, arquivos legados e administração ainda dependem do Supabase.
+- `entrel_app_snapshot_v257` e `entrel_app_snapshot_v260` agora correspondem canonicamente à origem. As duas versões antigas do D1 foram preservadas no R2 privado e verificadas por hash.
+- `entrel_user_library_snapshot_v259` tem 12 linhas em cada lado. Onze snapshots agora correspondem canonicamente; quatro linhas mais recentes da origem foram atualizadas em D1 com guarda otimista e backup. O snapshot restante tem 4.687.651 caracteres e foi preservado em 45 partes privadas do R2, com download restrito ao usuário autenticado em `GET /api/v1/me/snapshots/library-v259`. As cinco versões anteriores do D1 foram preservadas em R2.
+- `entrel_user_snapshot_v260` tem 18 linhas em cada lado. As 16 linhas abaixo do limite de linha do D1 agora correspondem canonicamente; oito foram atualizadas com guarda otimista e backup. Os dois snapshots maiores, de 4.848.480 e 8.853.495 caracteres, foram preservados em 45 partes cada no R2, com exportação pelo endpoint existente `GET /api/v1/me/snapshots/v260`. As duas versões anteriores do D1 também foram preservadas no R2; a linha legada de 8 MB não foi substituída.
+- O limite documentado do D1 para string/BLOB/linha é 2.000.000 bytes, por isso os dois snapshots grandes permanecem no R2 e no contrato autenticado de exportação. [Limites oficiais do D1](https://developers.cloudflare.com/d1/platform/limits/).
+- As cópias locais desta reconciliação estão em `.migration-private/`, ignoradas pelo Git. Os objetos R2 são privados, cada parte foi lida de volta e comparada por SHA-256, e os manifestos estão indexados com o dono correto.
 
-Os backups desta rodada estão em `.migration-private/`, ignorados pelo Git. Supabase e produção não receberam gravações. **A migração ainda não está pronta para cutover; a PR #4 permanece draft.** O usuário relatou que o teste Google real na versão 25 passou; nenhum relatório foi capturado nesta sessão isolada.
+### Itens que ainda faltam antes do cutover
+
+- A comparação byte a byte de 1.089 objetos R2 ativos continua incompleta; o levantamento atual só confirmou tamanho.
+- Ciclos do clube, participação e progresso do livro atual, wrappers administrativos, push, arquivos EPUB/legados e outros fluxos ainda dependem do Supabase e precisam de migração funcional e validação.
+- A origem Supabase continua ativa, então as contagens são fotografias de cada verificação. Nenhuma gravação foi feita no Supabase ou em produção.
+
+O usuário relatou que o teste Google real na versão 25 passou; não há artefato independente do resultado. **A migração ainda não está pronta para cutover; a PR #4 permanece draft.**

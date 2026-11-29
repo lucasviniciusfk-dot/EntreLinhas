@@ -22,6 +22,7 @@
     "sourceRowsChanged": 0,
     "productionChanged": false,
     "totalRowsInsertedInThisReconciliation": 351,
+    "supportRowsInsertedInThisReconciliation": 3,
     "exactRowSets": [
       {
         "rows": 22,
@@ -73,6 +74,33 @@
           "detalhe"
         ],
         "note": "D1 detail was a strict prefix of the source value; updated with an optimistic guard and verified"
+      },
+      {
+        "table": "entrel_app_snapshot_v257 and entrel_app_snapshot_v260",
+        "rows": 2,
+        "fields": [
+          "snapshot",
+          "updated_at"
+        ],
+        "note": "Both global snapshots now match source canonically; previous D1 values are preserved in private R2 objects with verified hashes"
+      },
+      {
+        "table": "entrel_user_library_snapshot_v259",
+        "rows": 4,
+        "fields": [
+          "snapshot",
+          "updated_at"
+        ],
+        "note": "Four source-newer rows updated under optimistic guards after exact R2 backups; the other seven sub-limit rows match canonically"
+      },
+      {
+        "table": "entrel_user_snapshot_v260",
+        "rows": 8,
+        "fields": [
+          "snapshot",
+          "updated_at"
+        ],
+        "note": "Eight source-newer sub-limit rows updated under optimistic guards after exact R2 backups; all 16 sub-limit rows now match canonically"
       }
     ],
     "largeBookCover": {
@@ -83,46 +111,47 @@
       "note": "written to staging in chunks to stay below the tool request limit"
     }
   },
-  "unresolvedContentDifferences": [
-    {
-      "table": "entrel_app_snapshot_v257",
-      "rows": 1,
-      "sourceNewerRows": 1,
-      "sourceCharacters": 688995,
-      "d1Characters": 453393,
-      "d1OnlyStructuralDifferences": 2,
-      "status": "not overwritten; backup and conflict-preserving archive plan required"
-    },
-    {
-      "table": "entrel_app_snapshot_v260",
-      "rows": 1,
-      "sourceNewerRows": 1,
-      "sourceCharacters": 1017926,
-      "d1Characters": 771986,
-      "d1OnlyStructuralDifferences": 48,
-      "status": "not overwritten; backup and conflict-preserving archive plan required"
-    },
+  "largeSnapshotArchives": [
     {
       "table": "entrel_user_library_snapshot_v259",
-      "rows": 12,
-      "canonicalContentDifferentRows": 5,
-      "sourceNewerRows": 5,
-      "largestSourceSnapshotCharacters": 4687651,
-      "largestD1SnapshotCharacters": 449538,
-      "status": "not overwritten; one source row exceeds D1's 2 MB row limit and must be archived in R2 with a compatible reader"
+      "rows": 1,
+      "sourceCharacters": 4687651,
+      "sourceBytes": 4687666,
+      "r2Parts": 45,
+      "oldD1OriginalsPreserved": 5,
+      "authenticatedRoute": "/api/v1/me/snapshots/library-v259",
+      "readBackVerified": true,
+      "status": "source snapshot preserved in private R2 and downloadable by its authenticated owner; D1 original retained"
     },
     {
       "table": "entrel_user_snapshot_v260",
-      "rows": 17,
-      "priorAuditDifferentRows": 3,
-      "priorAuditInvalidD1RowArchived": true,
-      "status": "older 2026-11-11 content findings still require a fresh full comparison"
+      "rows": 2,
+      "sourceCharacters": [
+        4848480,
+        8853495
+      ],
+      "sourceBytes": [
+        4849858,
+        8854454
+      ],
+      "r2PartsPerRow": 45,
+      "oldD1OriginalsPreserved": 2,
+      "authenticatedRoute": "/api/v1/me/snapshots/v260",
+      "readBackVerified": true,
+      "status": "source snapshots preserved in private R2 for owner-only export; both original D1 rows retained"
+    },
+    {
+      "table": "entrel_app_snapshot_v257 and entrel_app_snapshot_v260",
+      "rows": 2,
+      "canonicalContentDifferencesAfterSync": 0,
+      "oldD1OriginalsPreserved": 2,
+      "status": "source and D1 match canonically"
     }
   ],
   "backups": {
     "location": ".migration-private/",
     "gitignored": true,
-    "includes": "pre-update and pre-insert source/D1 rows for all changes in this reconciliation"
+    "includes": "pre-update and pre-insert source/D1 rows for changes in this reconciliation; large snapshots are also archived in private R2 with read-back hashes"
   },
   "limitations": [
     "Row-count equality is a point-in-time result while Supabase production remains active.",

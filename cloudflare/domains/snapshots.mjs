@@ -1,9 +1,14 @@
 const sha=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(b=>b.toString(16).padStart(2,'0')).join('');
 export async function handleSnapshot(request,env,{uid,headers}){
-  if(new URL(request.url).pathname!=='/api/v1/me/snapshots/v260'||request.method!=='GET')return null;
+  if(request.method!=='GET')return null;
+  const routes={
+    '/api/v1/me/snapshots/v260':{sourceTable:'entrel_user_snapshot_v260',filename:'entrelinhas-snapshot-v260.json'},
+    '/api/v1/me/snapshots/library-v259':{sourceTable:'entrel_user_library_snapshot_v259',filename:'entrelinhas-library-snapshot-v259.json'}
+  };
+  const route=routes[new URL(request.url).pathname];if(!route)return null;
   const reply=(body,status)=>Response.json(body,{status,headers});
   try{
-    const row=await env.DB.prepare("SELECT * FROM snapshot_archives WHERE owner_id=? AND source_table='entrel_user_snapshot_v260' ORDER BY created_at DESC LIMIT 1").bind(uid).first();
+    const row=await env.DB.prepare("SELECT * FROM snapshot_archives WHERE owner_id=? AND source_table=? ORDER BY created_at DESC LIMIT 1").bind(uid,route.sourceTable).first();
     if(!row)return reply({ok:false,error:'Snapshot arquivado não encontrado.'},404);
     if(row.size_bytes>16*1024*1024)return reply({ok:false,error:'Snapshot excede o limite desta rota de exportação.'},413);
     const file=await env.FILES.get(row.object_key);if(!file)return reply({ok:false,error:'Manifesto indisponível.'},503);
@@ -18,7 +23,7 @@ export async function handleSnapshot(request,env,{uid,headers}){
       full.set(bytes,offset);offset+=bytes.length;
     }
     if(offset!==full.length||await sha(full)!==row.sha256)return reply({ok:false,error:'Integridade do snapshot não confirmada.'},503);
-    const out=new Headers(headers);out.set('Content-Type','application/json; charset=utf-8');out.set('Content-Length',String(full.length));out.set('Content-Disposition','attachment; filename="entrelinhas-snapshot-v260.json"');out.set('X-Content-Type-Options','nosniff');
+    const out=new Headers(headers);out.set('Content-Type','application/json; charset=utf-8');out.set('Content-Length',String(full.length));out.set('Content-Disposition',`attachment; filename="${route.filename}"`);out.set('X-Content-Type-Options','nosniff');
     return new Response(full,{headers:out});
   }catch(_){return reply({ok:false,error:'Não foi possível recuperar o snapshot preservado.'},503);}
 }
