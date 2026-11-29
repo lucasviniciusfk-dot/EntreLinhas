@@ -166,3 +166,24 @@ A entrada normal index.html mantém Supabase como fonte até validação. O can�
 - Validação local atual: `npm test` 48/48 e `npm run check` 264 módulos. Os dois previews Netlify estão prontos. O GitHub Actions run `43097962263` do commit funcional `e97f972` foi cancelado antes de iniciar jobs; o run `46205652725` do commit documental `f5157c1` concluiu com sucesso e executou `npm ci`, `npm run check` e `npm test`.
 - O usuário informou que a validação Google na versão 25 deu certo. O navegador isolado usado para deixar a página pronta permaneceu sem sessão e nenhum relatório JSON foi capturado; por isso o resultado é registrado como relato do usuário, não como evidência independente neste ambiente.
 - Permanecem as sete divergências de dados descritas acima, a verificação byte a byte dos arquivos e os fluxos ainda legados listados na matriz. PR #4 permanece draft; não houve cutover de produção.
+
+
+## Reconciliação adicional de staging — 2026-11-28
+
+Esta seção atualiza os números do levantamento de 2026-11-11. A origem Supabase continua ativa; a contagem é uma fotografia do horário da verificação, não um congelamento para cutover.
+
+- As **48 tabelas públicas** têm contagem igual no staging: **9.734 linhas** em cada lado. O D1 contém ainda sete tabelas aditivas de suporte.
+- Foram sincronizadas em D1, sem sobrescrever chaves existentes, 22 linhas de perfil e relações, 328 linhas ausentes distribuídas em nove tabelas e uma linha de log que apareceu durante a reconciliação. Os 329 registros novos foram conferidos contra a origem; os 328 registros estão descritos em `INTEGRITY_2026-11-28.json`.
+- Dois registros mais recentes de `app_configuracoes` foram atualizados com condição sobre o estado antigo; a comparação canônica das 21 linhas ficou exata.
+- Em `livros_pessoais`, 26 linhas tinham timestamp mais novo na origem. Foram atualizados somente `atualizado_em`, `dados` e `progresso`, com backup e condição sobre os valores antigos. Os campos divergentes ficaram iguais nas 189 linhas; a capa de 3.654.546 caracteres foi inserida em blocos e comparada integralmente.
+- Em `ranking_snapshots`, 20 linhas mais novas foram atualizadas com backup e condição sobre os valores anteriores. A verificação completa das 1.777 linhas encontrou zero divergências.
+- Um detalhe de `admin_logs` que estava truncado como prefixo foi completado a partir da origem, após backup; um novo log encontrado na varredura final também foi inserido. A contagem atual ficou 5.239 e o campo `detalhe` bate nas 5.239 linhas.
+
+### Diferenças históricas ainda abertas
+
+- `entrel_app_snapshot_v257` e `entrel_app_snapshot_v260`: um snapshot divergente em cada tabela, com timestamp mais novo na origem e estrutura adicional no D1. Nenhum foi sobrescrito.
+- `entrel_user_library_snapshot_v259`: cinco das 12 linhas continuam com conteúdo canônico diferente. Uma origem tem 4.687.651 caracteres, acima do limite de 2 MB por linha do D1. O arquivo precisa de preservação em R2 e de um leitor compatível antes de migrar esse domínio.
+- A auditoria de 11-11 apontou três diferenças adicionais em `entrel_user_snapshot_v260`; elas precisam de nova comparação. O snapshot truncado daquele conjunto permanece preservado no R2 com hash verificado.
+- A checagem de 1.089 objetos ativos no R2 continua baseada em tamanho, sem comparação byte a byte. Vários fluxos do frontend, push, arquivos legados e administração ainda dependem do Supabase.
+
+Os backups desta rodada estão em `.migration-private/`, ignorados pelo Git. Supabase e produção não receberam gravações. **A migração ainda não está pronta para cutover; a PR #4 permanece draft.** O usuário relatou que o teste Google real na versão 25 passou; nenhum relatório foi capturado nesta sessão isolada.

@@ -1,0 +1,133 @@
+{
+  "checkedAtLocal": "2026-11-28",
+  "source": {
+    "service": "Supabase",
+    "schema": "public",
+    "projectId": "jxzcuqwlnqxnhftffbjx"
+  },
+  "destination": {
+    "service": "Cloudflare D1",
+    "database": "entrelinhas-staging",
+    "databaseId": "6fe9cebc-cccf-4de0-b7bd-abbdaa2d31ad"
+  },
+  "scope": {
+    "sourceTables": 48,
+    "sourceRows": 9734,
+    "d1RowsAcrossSourceTables": 9734,
+    "rowCountMismatches": [],
+    "d1TableCount": 55,
+    "additiveD1SupportTables": 7
+  },
+  "reconciliation": {
+    "sourceRowsChanged": 0,
+    "productionChanged": false,
+    "totalRowsInsertedInThisReconciliation": 351,
+    "exactRowSets": [
+      {
+        "rows": 22,
+        "note": "profile and related rows synchronized earlier in this continuation; original IDs preserved and canonical content verified"
+      },
+      {
+        "rows": 328,
+        "note": "missing primary-key rows in admin_logs, app_notificacoes, entrel_reward_claims_v510, livros_pessoais, metas_diarias, ranking_snapshots, solicitacoes_validacao, usuario_desafios, usuario_molduras; all selected rows verified against source after insert"
+      },
+      {
+        "rows": 1,
+        "table": "admin_logs",
+        "note": "new source row observed after the first key scan; inserted and verified"
+      }
+    ],
+    "guardedUpdates": [
+      {
+        "table": "app_configuracoes",
+        "rows": 2,
+        "contentAfterUpdate": "all 21 rows match canonically"
+      },
+      {
+        "table": "livros_pessoais",
+        "rows": 26,
+        "fields": [
+          "atualizado_em",
+          "dados",
+          "progresso"
+        ],
+        "note": "source timestamp newer; checked all 189 rows for these divergent fields and epub_storage_path afterward"
+      },
+      {
+        "table": "ranking_snapshots",
+        "rows": 20,
+        "fields": [
+          "atualizado_em",
+          "medalhas",
+          "pontos",
+          "sequencia",
+          "livros",
+          "paginas"
+        ],
+        "note": "source timestamp newer; all 1777 rows match after update"
+      },
+      {
+        "table": "admin_logs",
+        "rows": 1,
+        "fields": [
+          "detalhe"
+        ],
+        "note": "D1 detail was a strict prefix of the source value; updated with an optimistic guard and verified"
+      }
+    ],
+    "largeBookCover": {
+      "table": "livros_pessoais",
+      "sourceCharacters": 3654546,
+      "d1Characters": 3654546,
+      "verifiedExact": true,
+      "note": "written to staging in chunks to stay below the tool request limit"
+    }
+  },
+  "unresolvedContentDifferences": [
+    {
+      "table": "entrel_app_snapshot_v257",
+      "rows": 1,
+      "sourceNewerRows": 1,
+      "sourceCharacters": 688995,
+      "d1Characters": 453393,
+      "d1OnlyStructuralDifferences": 2,
+      "status": "not overwritten; backup and conflict-preserving archive plan required"
+    },
+    {
+      "table": "entrel_app_snapshot_v260",
+      "rows": 1,
+      "sourceNewerRows": 1,
+      "sourceCharacters": 1017926,
+      "d1Characters": 771986,
+      "d1OnlyStructuralDifferences": 48,
+      "status": "not overwritten; backup and conflict-preserving archive plan required"
+    },
+    {
+      "table": "entrel_user_library_snapshot_v259",
+      "rows": 12,
+      "canonicalContentDifferentRows": 5,
+      "sourceNewerRows": 5,
+      "largestSourceSnapshotCharacters": 4687651,
+      "largestD1SnapshotCharacters": 449538,
+      "status": "not overwritten; one source row exceeds D1's 2 MB row limit and must be archived in R2 with a compatible reader"
+    },
+    {
+      "table": "entrel_user_snapshot_v260",
+      "rows": 17,
+      "priorAuditDifferentRows": 3,
+      "priorAuditInvalidD1RowArchived": true,
+      "status": "older 2026-11-11 content findings still require a fresh full comparison"
+    }
+  ],
+  "backups": {
+    "location": ".migration-private/",
+    "gitignored": true,
+    "includes": "pre-update and pre-insert source/D1 rows for all changes in this reconciliation"
+  },
+  "limitations": [
+    "Row-count equality is a point-in-time result while Supabase production remains active.",
+    "R2 file verification remains size-based for 1089 active objects; byte-by-byte comparison is incomplete.",
+    "Several frontend domains and historical snapshot readers still use Supabase."
+  ],
+  "cutoverApproved": false
+}
