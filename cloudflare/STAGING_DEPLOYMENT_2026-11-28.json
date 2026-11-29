@@ -60,8 +60,8 @@
     "npmRunCheckParsed": 264
   },
   "githubChecks": {
-    "actionsRunId": 46205519304,
-    "actionsValidatedCommit": "d332f63680c3a8fc66bddc059fb02150157807a1",
+    "actionsRunId": 46205652725,
+    "actionsValidatedCommit": "f5157c11b65a050dfaa47b4a92ea346047c7f3e1",
     "actionsConclusion": "success",
     "actionsJobsStarted": true,
     "previousCancelledRunId": 43097962263,
@@ -73,7 +73,8 @@
     "stagingRowsChanged": false,
     "productionChanged": false
   },
-  "realGoogleSessionTest": "pending user execution",
+  "realGoogleSessionTest": "user-reported passed; no downloadable report captured in the isolated browser session",
+  "realGoogleSessionArtifactCaptured": false,
   "previousDeploymentId": "77daf7d3-b577-45ab-a4e7-4451e1ad8df8",
   "versionNumberBefore": 24
 }
