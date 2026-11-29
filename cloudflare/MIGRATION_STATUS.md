@@ -75,7 +75,7 @@
 | Configurações | preferências e escopos pessoais/globais implementados em canário; migration aplicada ao staging; demais chaves continuam com operações específicas |
 | Biblioteca e leituras | CRUD pessoal, progresso e pedido de conclusão integrados em canário; migration de identidades aplicada ao staging; leitura/escrita EPUB e migração de arquivos legados ainda pendentes |
 | Metas/progresso | gravação diária idempotente por livro/dia, metas canônicas semanais/mensais e leitura do progresso/recompensas no canário; outras rotinas de desafios e calendário ainda exigem revisão |
-| Desafios/medalhas/molduras | catálogo e editor de definições de desafios no canário; progresso, solicitações e recompensas ainda Supabase; seleção própria e reconciliação de medalhas/molduras validadas em canário |
+| Desafios/medalhas/molduras | catálogo/editor e solicitação de validação com comprovante e revisão administrativa em canários; progresso automático ainda Supabase; seleção própria e reconciliação de medalhas/molduras validadas em canário |
 | Clube | álbuns/fotos do encontro em canário opt-in (`cf_albums=1`) com D1/R2 privado; publicações, fixação, moderação e reações do mural agora em `cf_mural=1`; ciclos, participação/progresso do livro atual e outros caminhos administrativos ainda pendentes; capas seguem no fluxo existente |
 | Chat | operações normais integradas; editor administrativo de cards fixados e demais wrappers legados pendentes |
 | Notificações | leitura/lida/ocultação em canário; composição administrativa e entrega push ainda Supabase |
@@ -156,3 +156,13 @@ A entrada normal index.html mantém Supabase como fonte até validação. O can�
 - Verificação HTTP remota após o deploy: `/health` 200 com D1/R2/Auth prontos; `/api/v1/club/mural` e `/api/v1/club/albums` retornaram 401 sem token e CORS aceitou a origem do preview.
 - `cf_mural=1` cobre publicações administrativas, leitura por membros, fixação, edição, remoção lógica e reações. Ciclos, participação/progresso do livro atual e um caminho legado de administração do mural ainda não migraram.
 - A suíte local deste commit havia passado 46/46 e `npm run check` compilou 264 scripts/módulos. A sessão Google real continua aguardando a validação manual na página de staging. Nenhum deploy ou cutover de produção ocorreu.
+
+## Publicação de solicitações de desafio em staging — 2026-11-28
+
+- O commit `e97f972c7be47d34d052c067780f677bce598abc` adiciona ao Worker as solicitações de validação de desafio, consulta da fila administrativa e aprovação/rejeição com comprovante privado em R2, auditoria e recompensa idempotente. O frontend usa esse fluxo apenas com `cf_challenges=1`; o progresso automático continua no Supabase.
+- O Worker `entrelinhas-api-staging` recebeu a versão 25 `c1f57051-4c46-4f9a-a84a-bb5ce80b7d57`, deployment `16097246-3a71-4412-95a3-a749a286f419`, 100% do tráfego de staging. A versão 24 `60ac675e-e4d1-4fac-af8a-ba28b1897835` é o rollback de código.
+- Os 11 módulos foram publicados a partir do commit acima. Bindings D1, R2 e Supabase Auth, compatibilidade `2026-11-09`, observabilidade, logs e traces foram preservados. A publicação não aplicou migrations, não alterou linhas D1 e não tocou a produção.
+- Verificação HTTP remota: `/health` 200; catálogo de desafios e fila administrativa sem sessão 401; preflight CORS do preview 204 com origem permitida.
+- Validação local atual: `npm test` 48/48 e `npm run check` 264 módulos. Os dois previews Netlify estão prontos. O GitHub Actions run `43097962263` foi cancelado antes de iniciar jobs; portanto não é contado como sucesso.
+- A página de validação Google foi aberta para execução manual na versão 25. A sessão real e a leitura/gravação autenticadas no staging continuam pendentes até o resultado desse teste.
+- Permanecem as sete divergências de dados descritas acima, a verificação byte a byte dos arquivos e os fluxos ainda legados listados na matriz. PR #4 permanece draft; não houve cutover de produção.

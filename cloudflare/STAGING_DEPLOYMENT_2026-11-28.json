@@ -1,0 +1,77 @@
+{
+  "worker": "entrelinhas-api-staging",
+  "environment": "staging",
+  "sourceCommit": "e97f972c7be47d34d052c067780f677bce598abc",
+  "pullRequestUrl": "https://github.com/lucasviniciusfk-dot/EntreLinhas/pull/4",
+  "versionNumber": 25,
+  "versionId": "c1f57051-4c46-4f9a-a84a-bb5ce80b7d57",
+  "deploymentId": "16097246-3a71-4412-95a3-a749a286f419",
+  "trafficPercent": 100,
+  "rollbackVersionId": "60ac675e-e4d1-4fac-af8a-ba28b1897835",
+  "publishedAtUtc": "2026-11-29T00:10:23.889053Z",
+  "publishedAtLocal": "2026-11-28T21:10:23.889053-03:00",
+  "compatibilityDate": "2026-11-09",
+  "sourceAssembly": "All 11 Worker modules were uploaded from the checked-out e97f972 commit.",
+  "modules": [
+    "worker.mjs",
+    "achievement-catalog.mjs",
+    "achievement-rules.mjs",
+    "domains/achievements.mjs",
+    "domains/challenges.mjs",
+    "domains/chat.mjs",
+    "domains/http.mjs",
+    "domains/library.mjs",
+    "domains/profile.mjs",
+    "domains/settings.mjs",
+    "domains/snapshots.mjs"
+  ],
+  "bindings": [
+    {
+      "name": "DB",
+      "type": "d1",
+      "database_id": "6fe9cebc-cccf-4de0-b7bd-abbdaa2d31ad"
+    },
+    {
+      "name": "FILES",
+      "type": "r2_bucket",
+      "bucket_name": "entrelinhas-staging-private"
+    },
+    {
+      "name": "SUPABASE_PUBLISHABLE_KEY",
+      "type": "plain_text"
+    },
+    {
+      "name": "SUPABASE_URL",
+      "type": "plain_text"
+    }
+  ],
+  "observabilityPreserved": true,
+  "remoteChecks": {
+    "healthStatus": 200,
+    "unauthenticatedChallengeList": 401,
+    "unauthenticatedAdminChallengeQueue": 401,
+    "previewCorsPreflight": 204,
+    "previewCorsOrigin": "https://deploy-preview-4--entrelinhasoff.netlify.app",
+    "corsAuthorizationContentTypeIfMatch": true
+  },
+  "localChecks": {
+    "npmTestPassed": 48,
+    "npmTestFailed": 0,
+    "npmRunCheckParsed": 264
+  },
+  "githubChecks": {
+    "actionsRunId": 43097962263,
+    "actionsConclusion": "cancelled",
+    "actionsJobsStarted": false,
+    "netlifyEntreLinhasoff": "success",
+    "netlifyImaginativeBiscotti": "success"
+  },
+  "databaseChanges": {
+    "stagingMigrationsApplied": false,
+    "stagingRowsChanged": false,
+    "productionChanged": false
+  },
+  "realGoogleSessionTest": "pending user execution",
+  "previousDeploymentId": "77daf7d3-b577-45ab-a4e7-4451e1ad8df8",
+  "versionNumberBefore": 24
+}
