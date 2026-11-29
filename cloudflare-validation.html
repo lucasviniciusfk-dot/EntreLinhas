@@ -62,6 +62,15 @@ main{background:white;padding:28px;border:1px solid #e4d9ea;border-radius:18px}b
       for(const [name,path] of [['Biblioteca','/api/v1/library/books'],['Leituras','/api/v1/reading'],['Metas','/api/v1/goals'],['Desafios','/api/v1/challenges'],['Álbuns','/api/v1/club/albums'],['Notificações','/api/v1/notifications']]){
         const result=await api.request(path,{method:'GET'});check(result.ok,name+' não confirmou a leitura.');log(name+': leitura autenticada','OK');
       }
+      const archive=await fetch(api.apiBase+'/api/v1/me/snapshots/library-v259',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+      if(archive.status===404){log('Exportação library-v259 autenticada; nenhum snapshot arquivado para esta conta','PULADO');}
+      else{
+        check(archive.ok,'Exportação library-v259 não confirmou o acesso autenticado (HTTP '+archive.status+').');
+        const bytes=await archive.arrayBuffer(),type=archive.headers.get('content-type')||'',text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+        check(bytes.byteLength>0&&/application\/json/i.test(type),'Exportação library-v259 retornou conteúdo vazio ou tipo inválido.');
+        JSON.parse(text);
+        log('Exportação library-v259 autenticada, corpo completo e JSON válido','OK');
+      }
       const admin=await fetch(api.apiBase+'/api/v1/admin/requests?limit=1',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
       check(admin.status===(original.is_admin||original.admin_principal?200:403),'Permissão administrativa inesperada.');log('Permissão administrativa compatível com a conta','OK');
       log('Validação remota finalizada','SUCESSO');
