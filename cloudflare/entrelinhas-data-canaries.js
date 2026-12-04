@@ -21,6 +21,7 @@
   const clubPresenceBusy = new Set();
   const clubRemoveBusy = new Set();
   const clubAddBusy = new Set();
+  const clubProgressBusy = new Set();
   const clubMeetingBusy = new Set();
   const clubJoinBusy = new Set();
   async function fileUrl(value) {
@@ -273,6 +274,12 @@
       localSave();render();info('Participante adicionado',result.already_added?'A participação já estava registrada no ciclo.':'A participação foi registrada no Cloudflare com progresso inicial zero.');return true;
     }finally{clubAddBusy.delete(key)}
   }
+  async function saveAdminClubParticipantProgress(ref,cycle,page){
+    if(!enabled('cf_admin')||!enabled('cf_club_cycle'))throw new Error('Ative cf_admin e cf_club_cycle para corrigir progresso pelo Cloudflare.');
+    const key=text(ref),cycleId=text(cycle);if(!key||!cycleId)throw new Error('Selecione o participante e o ciclo.');if(clubProgressBusy.has(key))return false;clubProgressBusy.add(key);
+    try{const result=await api().setClubParticipantProgress(key,cycleId,Math.max(0,Math.floor(Number(page)||0)));if(!result.ok||!result.participant)throw new Error(text(result.error||'A correção de progresso não foi confirmada no Cloudflare.'));return result}
+    finally{clubProgressBusy.delete(key)}
+  }
   async function joinClubCycle(){
     const setting=await api().getGlobalSetting('clube_ciclo_flexivel_v434'),active=setting&&setting.row&&parse(setting.row.valor).active;
     if(!setting.ok||!active||!active.id)throw new Error('O ciclo ativo não foi confirmado no Cloudflare.');
@@ -454,6 +461,7 @@
     saveClubCycleConfig:(key,value)=>{if(!enabled('cf_club_cycle'))throw new Error('Ative cf_club_cycle para salvar o ciclo do Clube no Cloudflare.');return api().saveGlobalSetting(key,value)},
     readClubParticipants:cycle=>{if(!enabled('cf_club_cycle'))throw new Error('Ative cf_club_cycle para consultar participantes no Cloudflare.');return api().listClubParticipants(cycle)},
     saveClubParticipant:(cycle,page)=>{if(!enabled('cf_club_cycle'))throw new Error('Ative cf_club_cycle para salvar progresso no Cloudflare.');return api().saveClubParticipant(cycle,page)},
+    saveAdminClubParticipantProgress,
     submitClubFinish:requestClubCycleFinish,
     getGlobalSetting:key=>{if(!enabled('cf_settings'))throw new Error('Ative cf_settings para ler configurações do Cloudflare.');return api().getGlobalSetting(key)},
     saveGlobalSetting:(key,value)=>{if(!enabled('cf_settings'))throw new Error('Ative cf_settings para gravar configurações no Cloudflare.');return api().saveGlobalSetting(key,value)},
