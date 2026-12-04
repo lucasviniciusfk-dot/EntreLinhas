@@ -84,6 +84,7 @@
       removeClubParticipant: (ref, cycleId) => send('/api/v1/admin/club/participants/remove', 'POST', {ref,cycle_id:cycleId}),
       addClubParticipant: (ref, cycleId) => send('/api/v1/admin/club/participants/add', 'POST', {ref,cycle_id:cycleId}),
       setClubParticipantProgress: (ref, cycleId, page) => send('/api/v1/admin/club/participants/progress', 'POST', {ref,cycle_id:cycleId,page}),
+      updateClubCycleMeeting: (cycleId, meeting) => send('/api/v1/admin/club/cycle/meeting', 'PATCH', {cycle_id:cycleId,meeting}),
       joinClubCycle: cycleId => send('/api/v1/club/participants/join', 'POST', {cycle_id:cycleId}),
       setClubMeetingConfirmation: (cycleId, confirmed) => send('/api/v1/club/participants/meeting-confirmation', 'POST', {cycle_id:cycleId,confirmed:!!confirmed}),
       requestClubFinish: cycleId => send('/api/v1/club/finish-request', 'POST', {cycle_id:cycleId}),

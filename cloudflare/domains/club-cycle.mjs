@@ -19,7 +19,7 @@ function isCurrentParticipant(config,userId){return (config.active?.participants
 
 export function handleClubCycle(request,env,context){
   const {uid,headers,isAdmin}=context,url=new URL(request.url);
-  if(!['/api/v1/club/participants','/api/v1/club/participants/me','/api/v1/club/participants/join','/api/v1/club/participants/meeting-confirmation','/api/v1/admin/club/participants/presence','/api/v1/admin/club/participants/remove','/api/v1/admin/club/participants/add','/api/v1/admin/club/participants/progress'].includes(url.pathname))return null;
+  if(!['/api/v1/club/participants','/api/v1/club/participants/me','/api/v1/club/participants/join','/api/v1/club/participants/meeting-confirmation','/api/v1/admin/club/participants/presence','/api/v1/admin/club/participants/remove','/api/v1/admin/club/participants/add','/api/v1/admin/club/participants/progress','/api/v1/admin/club/cycle/meeting'].includes(url.pathname))return null;
   return result(headers,async()=>{
     if(url.pathname==='/api/v1/club/participants/join'&&request.method==='POST'){
       const b=await body(request,8192),cycle=text(b.cycle_id,160,'Identificador do ciclo',true),{record,source,config}=await clubCycleConfigRecord(env.DB),active=config.active;
@@ -232,6 +232,37 @@ export function handleClubCycle(request,env,context){
       const saved=await activeClubCycle(env.DB),savedParticipant=(saved.active?.participants||[]).find(p=>String(p?.userId||p?.usuario_id||p?.user_id||'')===userId),savedMeeting=object(savedParticipant?.meeting),savedPresent=presentValue(savedMeeting.present);
       if(!savedParticipant||savedPresent!==b.present)throw new DomainError('A presença não foi confirmada.',409);
       return reply(headers,{cycle_id:cycle,participant:{id:row.id,user_id:userId,present:b.present,present_at:String(savedMeeting.presentAt||'')},already_set:false});
+    }
+    if(url.pathname==='/api/v1/admin/club/cycle/meeting'&&request.method==='PATCH'){
+      requireAdmin(context);
+      const b=await body(request,8192),cycle=text(b.cycle_id,160,'Identificador do ciclo',true),input=b.meeting;
+      if(!input||typeof input!=='object'||Array.isArray(input))throw new DomainError('Dados do encontro inválidos.');
+      const specs={name:[120,'Nome do encontro'],theme:[160,'Tema'],date:[10,'Data do encontro'],time:[5,'Horário'],endTime:[5,'Horário de término'],place:[240,'Local'],description:[2000,'Descrição'],dressCode:[240,'Orientação de traje'],bring:[500,'Orientação de itens'],confirmDeadline:[10,'Prazo de confirmação']},allowed=new Set([...Object.keys(specs),'cover','albumId']);
+      if(Object.keys(input).some(key=>!allowed.has(key)))throw new DomainError('O pedido contém campos fora dos dados do encontro.');
+      const fields={};for(const [key,[max,label]]of Object.entries(specs))if(Object.prototype.hasOwnProperty.call(input,key))fields[key]=text(input[key],max,label);
+      if(!Object.keys(fields).length)throw new DomainError('Informe ao menos um dado do encontro.');
+      const validDate=value=>!value||value.length===10&&value[4]==='-'&&value[7]==='-'&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+      const validTime=value=>!value||value.length===5&&value[2]===':'&&Number.isInteger(Number(value.slice(0,2)))&&Number(value.slice(0,2))>=0&&Number(value.slice(0,2))<24&&Number.isInteger(Number(value.slice(3)))&&Number(value.slice(3))>=0&&Number(value.slice(3))<60;
+      if(!validDate(fields.date)||!validDate(fields.confirmDeadline)||fields.date&&fields.confirmDeadline&&fields.confirmDeadline>fields.date)throw new DomainError('A data do encontro ou o prazo de confirmação é inválido.');
+      if(!validTime(fields.time)||!validTime(fields.endTime)||fields.time&&fields.endTime&&Number(fields.endTime.replace(':',''))<Number(fields.time.replace(':','')))throw new DomainError('O horário do encontro é inválido.');
+      const {record,source,config}=await clubCycleConfigRecord(env.DB),active=config.active;
+      if(!active||String(active.id||'')!==cycle||active.status&&!['active','ativo','em_andamento'].includes(String(active.status).toLowerCase()))throw new DomainError('O ciclo solicitado não está ativo.',409);
+      if(String(active.mode||'single')!=='single')throw new DomainError('A edição do encontro neste canário cobre apenas ciclos de livro único.',409);
+      const current=object(active.meeting);
+      for(const key of ['cover','albumId'])if(Object.prototype.hasOwnProperty.call(input,key)&&String(input[key]||'')!==String(current[key]||''))throw new DomainError('A alteração da capa ou do álbum do encontro ainda não está migrada.',409);
+      const meeting={...current,...fields},matches=Object.keys(fields).every(key=>String(current[key]??'')===fields[key]);
+      if(matches)return reply(headers,{cycle_id:cycle,meeting:current,already_set:true,updated_at:String(record?.updated_at||'')});
+      active.meeting=meeting;
+      const oldValue=typeof record?.value==='string'?record.value:JSON.stringify(record?.value??{}),oldUpdated=String(record?.updated_at||''),at=stamp(),nextValue=JSON.stringify(config);
+      const write=source==='scoped'
+        ?await env.DB.prepare("UPDATE scoped_settings SET value=?,updated_at=? WHERE scope='global' AND owner_id='global' AND key=? AND value=? AND COALESCE(updated_at,'')=?").bind(nextValue,at,CONFIG_KEY,oldValue,oldUpdated).run()
+        :await env.DB.prepare("UPDATE app_configuracoes SET valor=?,atualizado_em=? WHERE usuario_id=? AND id=? AND chave=? AND valor=? AND COALESCE(atualizado_em,'')=?").bind(nextValue,at,record?.usuario_id,record?.id,CONFIG_KEY,oldValue,oldUpdated).run();
+      if(Number(write.meta?.changes)!==1){
+        const latest=await activeClubCycle(env.DB),latestMeeting=object(latest.active?.meeting);
+        if(String(latest.active?.id||'')===cycle&&Object.keys(fields).every(key=>String(latestMeeting[key]??'')===fields[key]))return reply(headers,{cycle_id:cycle,meeting:latestMeeting,already_set:true,updated_at:''});
+        throw new DomainError('A configuração do ciclo mudou; atualize os dados antes de salvar o encontro.',409);
+      }
+      return reply(headers,{cycle_id:cycle,meeting,already_set:false,updated_at:at});
     }
     if(url.pathname==='/api/v1/admin/club/participants/progress'&&request.method==='POST'){
       requireAdmin(context);

@@ -23,6 +23,7 @@
   const clubAddBusy = new Set();
   const clubProgressBusy = new Set();
   const clubMeetingBusy = new Set();
+  const clubMeetingSettingsBusy = new Set();
   const clubJoinBusy = new Set();
   async function fileUrl(value) {
     const match = text(value).match(/^cf-asset:(.+)$/);
@@ -280,6 +281,12 @@
     try{const result=await api().setClubParticipantProgress(key,cycleId,Math.max(0,Math.floor(Number(page)||0)));if(!result.ok||!result.participant)throw new Error(text(result.error||'A correção de progresso não foi confirmada no Cloudflare.'));return result}
     finally{clubProgressBusy.delete(key)}
   }
+  async function saveAdminClubMeeting(cycle,meeting){
+    if(!enabled('cf_admin')||!enabled('cf_club_cycle'))throw new Error('Ative cf_admin e cf_club_cycle para editar o encontro pelo Cloudflare.');
+    const cycleId=text(cycle);if(!cycleId)throw new Error('Selecione o ciclo ativo.');if(clubMeetingSettingsBusy.has(cycleId))return false;clubMeetingSettingsBusy.add(cycleId);
+    try{const result=await api().updateClubCycleMeeting(cycleId,meeting);if(!result.ok||!result.meeting)throw new Error(text(result.error||'A edição do encontro não foi confirmada no Cloudflare.'));return result}
+    finally{clubMeetingSettingsBusy.delete(cycleId)}
+  }
   async function joinClubCycle(){
     const setting=await api().getGlobalSetting('clube_ciclo_flexivel_v434'),active=setting&&setting.row&&parse(setting.row.valor).active;
     if(!setting.ok||!active||!active.id)throw new Error('O ciclo ativo não foi confirmado no Cloudflare.');
@@ -462,6 +469,7 @@
     readClubParticipants:cycle=>{if(!enabled('cf_club_cycle'))throw new Error('Ative cf_club_cycle para consultar participantes no Cloudflare.');return api().listClubParticipants(cycle)},
     saveClubParticipant:(cycle,page)=>{if(!enabled('cf_club_cycle'))throw new Error('Ative cf_club_cycle para salvar progresso no Cloudflare.');return api().saveClubParticipant(cycle,page)},
     saveAdminClubParticipantProgress,
+    saveAdminClubMeeting,
     submitClubFinish:requestClubCycleFinish,
     getGlobalSetting:key=>{if(!enabled('cf_settings'))throw new Error('Ative cf_settings para ler configurações do Cloudflare.');return api().getGlobalSetting(key)},
     saveGlobalSetting:(key,value)=>{if(!enabled('cf_settings'))throw new Error('Ative cf_settings para gravar configurações no Cloudflare.');return api().saveGlobalSetting(key,value)},
@@ -502,7 +510,7 @@
   if(typeof oldMeetingConfirmation==='function')root.entrelV434ToggleMeetingConfirm=function(){if(!enabled('cf_club_cycle'))return oldMeetingConfirmation.apply(this,arguments);return toggleClubMeetingConfirmation().catch(error=>{info('Confirmação não alterada',text(error&&error.message||error));return false})};
   const oldAdminClubAdd=root.entrelV434AdminAdd;
   if(typeof oldAdminClubAdd==='function')root.entrelV434AdminAdd=function(ref){if(!enabled('cf_club_cycle'))return oldAdminClubAdd.apply(this,arguments);return addClubParticipant(ref).catch(error=>{info('Inclusão não confirmada',text(error&&error.message||error));return false})};
-  const clubMutationNames=['openDefineClubBookV163','saveClubCurrentBookV163','saveClubCurrentBookV47','saveClubCurrentBookV180','removeCurrentClubBookV163','deleteClubCurrentBookV47','entrelV434SaveCycle','entrelV434ChooseBook','entrelV434SaveChosenBook','entrelV434ConfirmBookChange','entrelV434ResolveDuplicates','entrelV432AskEndCycle','entrelV432EndCycle','leaveClubMonthV221'];
+  const clubMutationNames=['openDefineClubBookV163','saveClubCurrentBookV163','saveClubCurrentBookV47','saveClubCurrentBookV180','removeCurrentClubBookV163','deleteClubCurrentBookV47','entrelV434ChooseBook','entrelV434SaveChosenBook','entrelV434ConfirmBookChange','entrelV434ResolveDuplicates','entrelV432AskEndCycle','entrelV432EndCycle','leaveClubMonthV221'];
   clubMutationNames.forEach(name=>{
     const original=root[name];
     if(typeof original!=='function'||original.__cfClubCycleGuard)return;
