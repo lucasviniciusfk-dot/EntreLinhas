@@ -1,21 +1,52 @@
-import {DomainError,all,body,first,integer,object,reply,result,stamp,text} from './http.mjs';
+import {DomainError,all,body,first,integer,object,reply,requireAdmin,result,stamp,text} from './http.mjs';
 
 const CONFIG_KEY='clube_ciclo_flexivel_v434';
 const time=row=>Date.parse(String(row?.updated_at||row?.atualizado_em||''));
 function latest(scoped,legacy){if(!scoped)return legacy;if(!legacy)return scoped;const a=time(scoped),b=time(legacy);return Number.isFinite(a)&&(!Number.isFinite(b)||a>b)?scoped:legacy;}
-export async function activeClubCycle(db){
+const presentValue=value=>value===true||value===1||value==='true'||value==='1';
+async function clubCycleConfigRecord(db){
   const [scoped,legacy]=await Promise.all([
     first(db,'SELECT value,updated_at FROM scoped_settings WHERE scope=\'global\' AND owner_id=\'global\' AND key=?',CONFIG_KEY),
-    first(db,"SELECT valor AS value,atualizado_em FROM app_configuracoes WHERE chave=? AND (usuario_id='global' OR usuario_id LIKE '00000000-0000-0000-0000-000000000%') ORDER BY COALESCE(atualizado_em,criado_em,'') DESC LIMIT 1",CONFIG_KEY)
+    first(db,"SELECT id,usuario_id,valor AS value,atualizado_em AS updated_at FROM app_configuracoes WHERE chave=? AND (usuario_id='global' OR usuario_id LIKE '00000000-0000-0000-0000-000000000%') ORDER BY COALESCE(atualizado_em,criado_em,'') DESC LIMIT 1",CONFIG_KEY)
   ]);
-  return object(latest(scoped,legacy)?.value);
+  const record=latest(scoped,legacy);
+  return {record,source:record===scoped?'scoped':'legacy',config:object(record?.value)};
 }
+export async function activeClubCycle(db){return (await clubCycleConfigRecord(db)).config;}
 function isCurrentParticipant(config,userId){return (config.active?.participants||[]).some(p=>String(p?.userId||p?.usuario_id||p?.user_id||'')===userId&&p.active!==false);}
 
 export function handleClubCycle(request,env,context){
-  const {uid,headers}=context,url=new URL(request.url);
-  if(!['/api/v1/club/participants','/api/v1/club/participants/me'].includes(url.pathname))return null;
+  const {uid,headers,isAdmin}=context,url=new URL(request.url);
+  if(!['/api/v1/club/participants','/api/v1/club/participants/me','/api/v1/admin/club/participants/presence'].includes(url.pathname))return null;
   return result(headers,async()=>{
+    if(url.pathname==='/api/v1/admin/club/participants/presence'&&request.method==='POST'){
+      requireAdmin(context);
+      const b=await body(request,8192),cycle=text(b.cycle_id,160,'Identificador do ciclo',true),ref=text(b.ref||b.user_id||b.usuario_id,160,'Participante',true);
+      if(typeof b.present!=='boolean')throw new DomainError('Presença inválida.');
+      const {record,source,config}=await clubCycleConfigRecord(env.DB),active=config.active;
+      if(!active||String(active.id||'')!==cycle||active.status&& !['active','ativo','em_andamento'].includes(String(active.status).toLowerCase()))throw new DomainError('O ciclo solicitado não está ativo.',409);
+      if(String(active.mode||'single')!=='single')throw new DomainError('A presença neste canário está disponível apenas para o ciclo de livro único.',409);
+      const row=await first(env.DB,"SELECT id,usuario_id FROM clube_livro_participantes WHERE livro_id='atual' AND ciclo_id=? AND (id=? OR usuario_id=?) ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END LIMIT 1",cycle,ref,ref,ref);
+      if(!row)throw new DomainError('Participação deste ciclo não encontrada.',404);
+      const userId=String(row.usuario_id||''),participants=Array.isArray(active.participants)?active.participants:[],index=participants.findIndex(p=>String(p?.userId||p?.usuario_id||p?.user_id||'')===userId);
+      if(index<0||participants[index]?.active===false)throw new DomainError('Participante não está ativo neste ciclo.',404);
+      const participant=participants[index],meeting=object(participant.meeting),current=presentValue(meeting.present);
+      if(current===b.present)return reply(headers,{cycle_id:cycle,participant:{id:row.id,user_id:userId,present:current,present_at:String(meeting.presentAt||'')},already_set:true});
+      const at=stamp();meeting.present=b.present;meeting.presentAt=b.present?at:'';if(b.present)meeting.confirmed=true;
+      participants[index]={...participant,meeting};config.active.participants=participants;
+      const nextValue=JSON.stringify(config),oldValue=typeof record?.value==='string'?record.value:JSON.stringify(record?.value??{}),oldUpdated=String(record?.updated_at||'');
+      const write=source==='scoped'
+        ?await env.DB.prepare("UPDATE scoped_settings SET value=?,updated_at=? WHERE scope='global' AND owner_id='global' AND key=? AND value=? AND COALESCE(updated_at,'')=?").bind(nextValue,at,CONFIG_KEY,oldValue,oldUpdated).run()
+        :await env.DB.prepare("UPDATE app_configuracoes SET valor=?,atualizado_em=? WHERE usuario_id=? AND id=? AND chave=? AND valor=? AND COALESCE(atualizado_em,'')=?").bind(nextValue,at,record?.usuario_id,record?.id,CONFIG_KEY,oldValue,oldUpdated).run();
+      if(Number(write.meta?.changes)!==1){
+        const latestConfig=await activeClubCycle(env.DB),latestParticipant=(latestConfig.active?.participants||[]).find(p=>String(p?.userId||p?.usuario_id||p?.user_id||'')===userId),latestMeeting=object(latestParticipant?.meeting),latestPresent=presentValue(latestMeeting.present);
+        if(latestPresent===b.present)return reply(headers,{cycle_id:cycle,participant:{id:row.id,user_id:userId,present:latestPresent,present_at:String(latestMeeting.presentAt||'')},already_set:true});
+        throw new DomainError('A configuração do ciclo mudou; atualize os dados antes de tentar novamente.',409);
+      }
+      const saved=await activeClubCycle(env.DB),savedParticipant=(saved.active?.participants||[]).find(p=>String(p?.userId||p?.usuario_id||p?.user_id||'')===userId),savedMeeting=object(savedParticipant?.meeting),savedPresent=presentValue(savedMeeting.present);
+      if(!savedParticipant||savedPresent!==b.present)throw new DomainError('A presença não foi confirmada.',409);
+      return reply(headers,{cycle_id:cycle,participant:{id:row.id,user_id:userId,present:b.present,present_at:String(savedMeeting.presentAt||'')},already_set:false});
+    }
     if(url.pathname==='/api/v1/club/participants'&&request.method==='GET'){
       const cycle=text(url.searchParams.get('cycle_id')||'',160,'Identificador do ciclo',true),config=await activeClubCycle(env.DB),active=config.active;
       if(!active||String(active.id||'')!==cycle)throw new DomainError('O ciclo solicitado não é o ciclo ativo.',409);

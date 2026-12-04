@@ -80,6 +80,7 @@
       listClubFinishRequests: query => get('/api/v1/admin/requests' + (query || '')),
       approveClubFinish: (requestId, reason) => send('/api/v1/admin/requests/approve-club-finish', 'POST', {request_id:requestId,reason:reason || ''}),
       finishClubParticipant: (ref, cycleId, action) => send('/api/v1/admin/club/finish-participant', 'POST', {ref,cycle_id:cycleId,action:action||'finish'}),
+      setClubParticipantPresence: (ref, cycleId, present) => send('/api/v1/admin/club/participants/presence', 'POST', {ref,cycle_id:cycleId,present:!!present}),
       requestClubFinish: cycleId => send('/api/v1/club/finish-request', 'POST', {cycle_id:cycleId}),
       createChallenge: value => send('/api/v1/challenges', 'POST', value),
       updateChallenge: (key, value) => send('/api/v1/challenges/' + id(key), 'PUT', value),

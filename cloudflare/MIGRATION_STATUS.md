@@ -76,7 +76,7 @@
 | Biblioteca e leituras | CRUD pessoal, progresso e pedido de conclusão integrados em canário; migration de identidades aplicada ao staging; leitura/escrita EPUB e migração de arquivos legados ainda pendentes |
 | Metas/progresso | gravação diária idempotente por livro/dia, metas canônicas semanais/mensais e leitura do progresso/recompensas no canário; outras rotinas de desafios e calendário ainda exigem revisão |
 | Desafios/medalhas/molduras | catálogo/editor e solicitação de validação com comprovante e revisão administrativa em canários; progresso automático ainda Supabase; seleção própria e reconciliação de medalhas/molduras validadas em canário |
-| Clube | álbuns/fotos do encontro em canário opt-in (`cf_albums=1`) com D1/R2 privado; publicações, fixação, moderação e reações do mural agora em `cf_mural=1`; ciclos, participação/progresso do livro atual e outros caminhos administrativos ainda pendentes; capas seguem no fluxo existente |
+| Clube | álbuns/fotos do encontro em canário opt-in (`cf_albums=1`) com D1/R2 privado; mural em `cf_mural=1`; ciclo de livro único, participação/progresso, pedido de conclusão e ações administrativas de concluir/desfazer e presença no encontro em `cf_club_cycle=1` (ações administrativas exigem `cf_admin=1`); edição de livro/ciclo, modo livre, confirmação de outras reuniões, correção/remoção de participantes e encerramento/histórico ainda pendentes; capas seguem no fluxo existente |
 | Chat | operações normais integradas; editor administrativo de cards fixados e demais wrappers legados pendentes |
 | Notificações | leitura/lida/ocultação em canário; composição administrativa e entrega push ainda Supabase |
 | Administração | fila Cloudflare limitada à finalização de livros pessoais em canário; remoção de conta, ranking, logs e demais ações não migrados integralmente |
@@ -226,7 +226,7 @@ A PR #4 permanece draft. O cutover depende da comparação byte a byte dos 1.089
 - A leitura do Livro do Clube pela API autenticada usa D1; a consulta somente de leitura encontrou `RECURSÃO`, 320 páginas, recompensa de 350 XP/350 Estrelinhas e os mesmos campos e timestamps no Supabase e no D1 (`atualizado_em=2026-10-27 02:33:07.278+00`). Nenhum ajuste do livro foi necessário.
 - O ciclo global `clube_ciclo_flexivel_v434` estava mais novo na origem Supabase que nas duas cópias D1. A cópia antiga de `app_configuracoes` e `scoped_settings` foi preservada no R2 privado em `migration-preservation/clube-ciclo-v434/20261204141655433-before-sync.json`; o download de volta bateu em 491.203 bytes e SHA-256 `789879e95bd37df973446761bc6fa456257383e0b68caac34bf28c3981d8ee87`. As duas linhas de staging foram atualizadas sob condição sobre o estado anterior. A leitura posterior é idêntica à origem (378.239 bytes, SHA-256 `c143852470eda8e1a08d8a10a0d42c928c95dba0992be11f263d39ba87e2e2ca`), com seis participantes ativos e quatro ciclos no histórico. A origem Supabase permaneceu somente leitura.
 - O Worker agora oferece consulta autenticada dos participantes e gravação de progresso apenas para o usuário da sessão; a migração de uma participação legada é restrita a usuários que já constam no ciclo. O pedido de conclusão e sua fila/revisão administrativa usam D1 e a recompensa existente, idempotente. As leituras escolhem o espelho de configuração mais recente em vez de deixar `scoped_settings` atrasado substituir a configuração canônica.
-- Com `cf_club_cycle=1`, a tela lê ciclo, livro e progresso pelo Worker. A sincronização opcional com Minha Leitura exige também `cf_library=1`. A finalização pessoal pede aprovação em vez de pagar ou marcar o ciclo diretamente. Ações de edição do livro/ciclo, gestão administrativa de progresso, presença e encerramento continuam bloqueadas nesse canário até terem rotas próprias. O caminho padrão continua com o Supabase/Auth.
+- Com `cf_club_cycle=1`, a tela lê ciclo, livro e progresso pelo Worker. A sincronização opcional com Minha Leitura exige também `cf_library=1`. A finalização pessoal pede aprovação em vez de pagar ou marcar o ciclo diretamente. A conclusão/desfazer e a presença administrativa agora têm rotas próprias no canário; edição do livro/ciclo, ciclo livre, gestão administrativa de progresso, correção/remoção de participantes e encerramento continuam bloqueados. O caminho padrão continua com o Supabase/Auth.
 - Validação local desta continuação: `npm test` **53/53**, `npm run check` compilou **264 scripts/módulos**, e `git diff --check` passou. Isso não substitui o login Google nem a execução autenticada no staging remoto.
 - A alteração do espelho foi feita apenas em D1 de staging e a versão anterior foi preservada em R2 privado. Nenhum dado da origem Supabase ou de produção foi escrito. O teste de usuário da versão 26 e a validação autenticada desta nova versão continuam pendentes; esta entrega não fecha a migração integral nem autoriza cutover.
 
@@ -243,7 +243,7 @@ A PR #4 permanece draft. O cutover depende da comparação byte a byte dos 1.089
 
 - A ação administrativa de concluir/desfazer conclusão agora usa `POST /api/v1/admin/club/finish-participant` no canário, limitada ao ciclo ativo de livro único e a uma participação D1 daquele ciclo.
 - A operação recebe uma ação explícita (`finish` ou `undo`), para reenvios não alternarem o estado acidentalmente. A recompensa mantém claim idempotente; desfazer conclusão não retira XP/Estrelinhas já concedidos.
-- O painel administrativo de participantes pode ser aberto no canário para essa ação. Edição de livro/ciclo, ciclo livre, presença, correção/remoção de participantes e encerramento/histórico continuam bloqueados.
+- O painel administrativo de participantes pode ser aberto no canário para conclusão/desfazer. Edição de livro/ciclo, ciclo livre, confirmação de outras reuniões, correção/remoção de participantes e encerramento/histórico continuam bloqueados.
 - Validação local: `npm test` **55/55**, `npm run check` compilou **264 scripts/módulos** e `git diff --check` passou. A implementação foi publicada na versão 28 de staging, registrada abaixo.
 - A mudança está no branch da PR e no Worker de staging; o fluxo padrão permanece no Supabase/Auth e produção não foi alterada.
 
@@ -260,6 +260,12 @@ A PR #4 permanece draft. O cutover depende da comparação byte a byte dos 1.089
 - Foram publicados os 12 módulos. Os bindings D1, R2 e Supabase Auth, a compatibilidade `2026-11-09` e as configurações de observabilidade, logs, traces e redaction foram preservados. O deployment atual pode ser revertido para a versão 27 (`2e219da3-e9c5-485a-94a1-047697f80870`).
 - Smoke test remoto: `/health` retornou **200** com D1, R2 e Auth prontos; `GET /api/v1/club/participants` e `POST /api/v1/admin/club/finish-participant`, sem sessão, retornaram **401**. Nenhuma migration foi aplicada e nenhuma linha D1/R2 foi alterada pelo deploy ou pelo smoke test.
 - A versão 28 ainda precisa do teste Google autenticado com relatório capturado. A publicação e os smoke tests não validam as gravações funcionais com a sessão real, não fecham os fluxos pendentes e não autorizam cutover de produção.
+
+## Continuação — presença administrativa no ciclo do Clube
+
+- O canário adiciona `POST /api/v1/admin/club/participants/presence`, restrito a administradores, participação D1 do ciclo ativo de livro único e valor booleano explícito. Repetições do mesmo estado são idempotentes; atualizações usam guarda sobre o espelho de configuração mais recente, preservando o espelho antigo sem sobrescrevê-lo.
+- `entrelV434TogglePresence` usa o cliente autenticado do Worker quando `cf_club_cycle=1` e exige também `cf_admin=1`; o painel recarrega após confirmar a gravação. Os demais controles administrativos continuam bloqueados.
+- A suíte local passou **57/57**, `npm run check` compilou **264 scripts/módulos** e `git diff --check` passou. A nova rota está somente no branch; aguarda CI e publicação em staging.
 
 ### Próximos bloqueios antes do cutover
 

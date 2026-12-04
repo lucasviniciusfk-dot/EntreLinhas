@@ -70,6 +70,27 @@ test('admin club finish is restricted to the active single-book cycle and never 
   await r.db.prepare("UPDATE app_configuracoes SET valor=?,atualizado_em='2026-12-01T00:00:00Z' WHERE usuario_id='global'").bind(JSON.stringify(free)).run();
   assert.equal((await r.api('/api/v1/admin/club/finish-participant','admin','POST',{ref:'cycleAdminTest',cycle_id:'cycle-live',action:'finish'})).status,409);
 });
+test('admin club attendance is scoped, idempotent and preserves the stale settings mirror',async()=>{
+  const userId='club-presence-member',cycleId='cycle-presence';
+  await r.insert('clube_livro_participantes',{id:'participant-presence-admin',livro_id:'atual',usuario_id:userId,usuario_nome:'Presence Member',pagina_atual:10,progresso_pct:5,finalizado:0,recompensa_recebida:0,ciclo_id:cycleId});
+  const config={version:4,active:{id:cycleId,mode:'single',status:'active',participants:[{userId,meeting:{present:false,confirmed:false,extra:'keep'}}]},history:[{id:'prior-cycle',status:'closed'}]},raw=JSON.stringify(config);
+  await r.db.prepare("INSERT INTO app_configuracoes(usuario_id,id,chave,valor,ativo,atualizado_em) VALUES('global','club-cycle-presence','clube_ciclo_flexivel_v434',?,1,'2026-12-02T00:00:00Z') ON CONFLICT(usuario_id) DO UPDATE SET id=excluded.id,chave=excluded.chave,valor=excluded.valor,ativo=1,atualizado_em=excluded.atualizado_em").bind(raw).run();
+  await r.db.prepare("INSERT INTO scoped_settings(scope,owner_id,key,value,legacy_user_id,legacy_id,active,updated_at) VALUES('global','global','clube_ciclo_flexivel_v434',?,'global','club-cycle-presence',1,'2026-12-03T00:00:00Z') ON CONFLICT(scope,owner_id,key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").bind(raw).run();
+  const route='/api/v1/admin/club/participants/presence';
+  assert.equal((await r.api(route,'bob','POST',{ref:userId,cycle_id:cycleId,present:true})).status,403);
+  assert.equal((await r.api(route,'admin','POST',{ref:userId,cycle_id:'another-cycle',present:true})).status,409);
+  assert.equal((await r.api(route,'admin','POST',{ref:userId,cycle_id:cycleId,present:'true'})).status,400);
+  const attempts=await Promise.all(Array.from({length:2},()=>r.api(route,'admin','POST',{ref:userId,cycle_id:cycleId,present:true})));
+  for(const response of attempts)assert.equal(response.status,200,await response.clone().text());
+  const results=await Promise.all(attempts.map(response=>response.json()));assert.equal(results.filter(x=>x.already_set===false).length,1);assert.equal(results.filter(x=>x.already_set===true).length,1);
+  const scoped=await r.db.prepare("SELECT value,updated_at FROM scoped_settings WHERE scope='global' AND owner_id='global' AND key='clube_ciclo_flexivel_v434'").first(),saved=JSON.parse(scoped.value),attendance=saved.active.participants[0].meeting;
+  assert.equal(attendance.present,true);assert.equal(attendance.confirmed,true);assert.equal(attendance.extra,'keep');assert.equal(saved.history[0].id,'prior-cycle');assert.ok(attendance.presentAt);
+  const legacy=await r.db.prepare("SELECT valor FROM app_configuracoes WHERE usuario_id='global' AND chave='clube_ciclo_flexivel_v434'").first();assert.equal(legacy.valor,raw);
+  const repeated=await r.api(route,'admin','POST',{ref:'participant-presence-admin',cycle_id:cycleId,present:true}),repeatBody=await repeated.json();assert.equal(repeated.status,200);assert.equal(repeatBody.already_set,true);assert.equal(repeatBody.participant.present_at,attendance.presentAt);
+  const cleared=await r.api(route,'admin','POST',{ref:userId,cycle_id:cycleId,present:false});assert.equal(cleared.status,200);assert.equal((await cleared.json()).participant.present,false);
+  const free={...saved,active:{...saved.active,mode:'free'}};await r.db.prepare("UPDATE scoped_settings SET value=?,updated_at='2026-12-05T00:00:00Z' WHERE scope='global' AND owner_id='global' AND key='clube_ciclo_flexivel_v434'").bind(JSON.stringify(free)).run();
+  assert.equal((await r.api(route,'admin','POST',{ref:userId,cycle_id:cycleId,present:true})).status,409);
+});
 
 test('monthly verified progress recognizes JSON booleans from approved club requests',async()=>{
   const month=new Date().toISOString().slice(0,7);
