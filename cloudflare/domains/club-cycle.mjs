@@ -4,6 +4,8 @@ const CONFIG_KEY='clube_ciclo_flexivel_v434';
 const time=row=>Date.parse(String(row?.updated_at||row?.atualizado_em||''));
 function latest(scoped,legacy){if(!scoped)return legacy;if(!legacy)return scoped;const a=time(scoped),b=time(legacy);return Number.isFinite(a)&&(!Number.isFinite(b)||a>b)?scoped:legacy;}
 const presentValue=value=>value===true||value===1||value==='true'||value==='1';
+const participantUserId=participant=>String(participant?.userId||participant?.usuario_id||participant?.user_id||'');
+function clubStats(participants,previous={}){const active=participants.filter(p=>p?.active!==false),progress=p=>Math.max(0,Number(p?.progress??p?.progresso_pct??p?.progresso)||0);return {...object(previous),participants:active.length,finished:active.filter(p=>p?.finished||progress(p)>=100).length,average:active.length?Math.round(active.reduce((sum,p)=>sum+progress(p),0)/active.length):0,rewarded:active.filter(p=>p?.rewarded||presentValue(p?.recompensa_recebida)).length};}
 async function clubCycleConfigRecord(db){
   const [scoped,legacy]=await Promise.all([
     first(db,'SELECT value,updated_at FROM scoped_settings WHERE scope=\'global\' AND owner_id=\'global\' AND key=?',CONFIG_KEY),
@@ -17,8 +19,57 @@ function isCurrentParticipant(config,userId){return (config.active?.participants
 
 export function handleClubCycle(request,env,context){
   const {uid,headers,isAdmin}=context,url=new URL(request.url);
-  if(!['/api/v1/club/participants','/api/v1/club/participants/me','/api/v1/admin/club/participants/presence'].includes(url.pathname))return null;
+  if(!['/api/v1/club/participants','/api/v1/club/participants/me','/api/v1/admin/club/participants/presence','/api/v1/admin/club/participants/remove'].includes(url.pathname))return null;
   return result(headers,async()=>{
+    if(url.pathname==='/api/v1/admin/club/participants/remove'&&request.method==='POST'){
+      requireAdmin(context);
+      const b=await body(request,8192),cycle=text(b.cycle_id,160,'Identificador do ciclo',true),ref=text(b.ref||b.user_id||b.usuario_id,160,'Participante',true);
+      const {record,source,config}=await clubCycleConfigRecord(env.DB),active=config.active;
+      if(!active||String(active.id||'')!==cycle||active.status&& !['active','ativo','em_andamento'].includes(String(active.status).toLowerCase()))throw new DomainError('O ciclo solicitado não está ativo.',409);
+      if(String(active.mode||'single')!=='single')throw new DomainError('A remoção neste canário está disponível apenas para o ciclo de livro único.',409);
+      let row=await first(env.DB,'SELECT id,livro_id,usuario_id,ciclo_id FROM clube_livro_participantes WHERE id=? AND ciclo_id=? LIMIT 1',ref,cycle);
+      if(!row)row=await first(env.DB,'SELECT id,livro_id,usuario_id,ciclo_id FROM clube_livro_participantes WHERE usuario_id=? AND ciclo_id=? ORDER BY CASE WHEN livro_id=\'atual\' THEN 0 ELSE 1 END,atualizado_em DESC,id LIMIT 1',ref,cycle);
+      const userId=String(row?.usuario_id||ref),participants=Array.isArray(active.participants)?active.participants:[],matches=participants.map((p,i)=>participantUserId(p)===userId?i:-1).filter(i=>i>=0),index=matches[0]??-1,removedUserIds=Array.isArray(active.removedUserIds)?active.removedUserIds:[];
+      if(index<0&&removedUserIds.includes(userId)){
+        if(row&&row.livro_id==='atual'){
+          const moved='fora_atual_'+crypto.randomUUID(),at=stamp(),repair=await env.DB.prepare("UPDATE clube_livro_participantes SET livro_id=?,atualizado_em=? WHERE id=? AND livro_id='atual' AND ciclo_id=? AND usuario_id=?").bind(moved,at,row.id,cycle,userId).run();
+          if(Number(repair.meta?.changes)!==1)throw new DomainError('A participação foi removida da configuração, mas a linha D1 precisa ser reconciliada.',409);
+          return reply(headers,{cycle_id:cycle,participant:{id:row.id,user_id:userId,removed:true},already_removed:true,reconciled:true});
+        }
+        return reply(headers,{cycle_id:cycle,participant:{id:row?.id||'',user_id:userId,removed:true},already_removed:true});
+      }
+      if(matches.length>1)throw new DomainError('Há participações duplicadas na configuração; resolva a duplicidade antes de remover.',409);
+      if(index<0||participants[index]?.active===false)throw new DomainError('Participante não está ativo neste ciclo.',404);
+      if(!row||row.livro_id!=='atual')throw new DomainError('A participação D1 não está ativa neste ciclo.',409);
+      const duplicates=await all(env.DB,"SELECT id FROM clube_livro_participantes WHERE livro_id='atual' AND ciclo_id=? AND usuario_id=? LIMIT 2",cycle,userId);
+      if(duplicates.length!==1)throw new DomainError('Há participações duplicadas; resolva a duplicidade antes de remover.',409);
+      const nextParticipants=participants.filter((_,i)=>i!==index),nextRemoved=removedUserIds.includes(userId)?removedUserIds:[...removedUserIds,userId],oldValue=typeof record?.value==='string'?record.value:JSON.stringify(record?.value??{}),oldUpdated=String(record?.updated_at||''),at=stamp(),moved='fora_atual_'+crypto.randomUUID();
+      active.participants=nextParticipants;active.removedUserIds=nextRemoved;active.stats=clubStats(nextParticipants,active.stats);
+      const nextValue=JSON.stringify(config);
+      let statements;
+      if(source==='scoped'){
+        statements=[
+          env.DB.prepare("UPDATE scoped_settings SET value=?,updated_at=? WHERE scope='global' AND owner_id='global' AND key=? AND value=? AND COALESCE(updated_at,'')=? AND EXISTS(SELECT 1 FROM clube_livro_participantes WHERE id=? AND livro_id='atual' AND ciclo_id=? AND usuario_id=?)").bind(nextValue,at,CONFIG_KEY,oldValue,oldUpdated,row.id,cycle,userId),
+          env.DB.prepare("UPDATE clube_livro_participantes SET livro_id=?,atualizado_em=? WHERE id=? AND livro_id='atual' AND ciclo_id=? AND usuario_id=? AND EXISTS(SELECT 1 FROM scoped_settings WHERE scope='global' AND owner_id='global' AND key=? AND value=? AND updated_at=?)").bind(moved,at,row.id,cycle,userId,CONFIG_KEY,nextValue,at)
+        ];
+      }else{
+        statements=[
+          env.DB.prepare("UPDATE app_configuracoes SET valor=?,atualizado_em=? WHERE usuario_id=? AND id=? AND chave=? AND valor=? AND COALESCE(atualizado_em,'')=? AND EXISTS(SELECT 1 FROM clube_livro_participantes WHERE id=? AND livro_id='atual' AND ciclo_id=? AND usuario_id=?)").bind(nextValue,at,record?.usuario_id,record?.id,CONFIG_KEY,oldValue,oldUpdated,row.id,cycle,userId),
+          env.DB.prepare("UPDATE clube_livro_participantes SET livro_id=?,atualizado_em=? WHERE id=? AND livro_id='atual' AND ciclo_id=? AND usuario_id=? AND EXISTS(SELECT 1 FROM app_configuracoes WHERE usuario_id=? AND id=? AND chave=? AND valor=? AND atualizado_em=?)").bind(moved,at,row.id,cycle,userId,record?.usuario_id,record?.id,CONFIG_KEY,nextValue,at)
+        ];
+      }
+      const result=await env.DB.batch(statements);
+      if(Number(result[0]?.meta?.changes)!==1||Number(result[1]?.meta?.changes)!==1){
+        const latestConfig=await activeClubCycle(env.DB),removed=(latestConfig.active?.removedUserIds||[]).includes(userId),latestRow=await first(env.DB,'SELECT id,livro_id FROM clube_livro_participantes WHERE id=? AND ciclo_id=? LIMIT 1',row.id,cycle);
+        if(removed&&latestRow&&latestRow.livro_id!=='atual')return reply(headers,{cycle_id:cycle,participant:{id:row.id,user_id:userId,removed:true},already_removed:true});
+        if(removed&&latestRow?.livro_id==='atual'){
+          const repair=await env.DB.prepare("UPDATE clube_livro_participantes SET livro_id=?,atualizado_em=? WHERE id=? AND livro_id='atual' AND ciclo_id=? AND usuario_id=?").bind('fora_atual_'+crypto.randomUUID(),stamp(),row.id,cycle,userId).run();
+          if(Number(repair.meta?.changes)===1)return reply(headers,{cycle_id:cycle,participant:{id:row.id,user_id:userId,removed:true},already_removed:true,reconciled:true});
+        }
+        throw new DomainError('A configuração ou participação mudou; atualize os dados antes de tentar novamente.',409);
+      }
+      return reply(headers,{cycle_id:cycle,participant:{id:row.id,user_id:userId,removed:true},already_removed:false});
+    }
     if(url.pathname==='/api/v1/admin/club/participants/presence'&&request.method==='POST'){
       requireAdmin(context);
       const b=await body(request,8192),cycle=text(b.cycle_id,160,'Identificador do ciclo',true),ref=text(b.ref||b.user_id||b.usuario_id,160,'Participante',true);
