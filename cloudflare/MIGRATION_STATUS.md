@@ -247,6 +247,13 @@ A PR #4 permanece draft. O cutover depende da comparação byte a byte dos 1.089
 - Validação local: `npm test` **55/55**, `npm run check` compilou **264 scripts/módulos** e `git diff --check` passou. Ainda não foi publicado em staging neste registro.
 - A mudança está apenas no branch da PR e será publicada somente no Worker de staging; o fluxo normal permanece no Supabase e produção não foi alterada.
 
+## Hardening de revisão concorrente de desafios — 2026-12-04
+
+- O CI da PR encontrou que duas aprovações simultâneas podiam inserir uma notificação e um log administrativos duplicados quando as revisões recebiam o mesmo timestamp.
+- A revisão agora grava um token único no registro em processamento e exige esse token em cada gravação derivada (claim, progresso, status, notificação e log). Reenvios sem o token vencedor não geram efeitos laterais.
+- O teste de concorrência confere uma única recompensa, uma notificação e um log para a aprovação; a suíte local passou **55/55**, `npm run check` compilou **264 scripts/módulos** e `git diff --check` passou.
+- A correção precisa passar novamente no GitHub Actions da PR antes de publicar em staging.
+
 ### Próximos bloqueios antes do cutover
 
 - Migrar e validar os controles ainda pendentes do ciclo (edição do livro/ciclo, ciclo livre, presenças, correções/remoções de participantes e encerramento/histórico), além dos fluxos restantes nos outros domínios.

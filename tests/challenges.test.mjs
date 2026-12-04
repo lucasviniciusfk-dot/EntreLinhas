@@ -65,6 +65,7 @@ test('challenge requests keep proofs private, enforce ownership, and award exact
   const request=await r.db.prepare('SELECT status FROM solicitacoes_validacao WHERE id=?').bind('challenge-proof-request').first();assert.equal(request.status,'approved');
   assert.equal((await r.db.prepare("SELECT count(*) AS n FROM entrel_reward_claims_v510 WHERE claim_key=? AND applied=1").bind('challenge:alice:'+challengeId).first()).n,1);
   assert.equal((await r.db.prepare("SELECT count(*) AS n FROM app_notificacoes WHERE usuario_id='alice' AND origem='challenge_cf_v1'").first()).n,1);
+  assert.equal((await r.db.prepare("SELECT count(*) AS n FROM admin_logs WHERE acao='Aprovou solicitação de desafio' AND json_extract(dados,'$.request_id')=?").bind('challenge-proof-request').first()).n,1);
 });
 
 test('challenge rejection and previously rewarded challenges never grant another reward',async()=>{
