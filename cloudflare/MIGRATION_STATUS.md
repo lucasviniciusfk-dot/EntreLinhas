@@ -76,7 +76,7 @@
 | Biblioteca e leituras | CRUD pessoal, progresso e pedido de conclusão integrados em canário; migration de identidades aplicada ao staging; leitura/escrita EPUB e migração de arquivos legados ainda pendentes |
 | Metas/progresso | gravação diária idempotente por livro/dia, metas canônicas semanais/mensais e leitura do progresso/recompensas no canário; outras rotinas de desafios e calendário ainda exigem revisão |
 | Desafios/medalhas/molduras | catálogo/editor e solicitação de validação com comprovante e revisão administrativa em canários; progresso automático ainda Supabase; seleção própria e reconciliação de medalhas/molduras validadas em canário |
-| Clube | álbuns/fotos do encontro em canário opt-in (`cf_albums=1`) com D1/R2 privado; mural em `cf_mural=1`; ciclo de livro único, participação/progresso, pedido de conclusão e ações administrativas de concluir/desfazer e presença no encontro em `cf_club_cycle=1` (ações administrativas exigem `cf_admin=1`); edição de livro/ciclo, modo livre, confirmação de outras reuniões, correção de progresso, reconciliação de duplicidades e encerramento/histórico ainda pendentes; capas seguem no fluxo existente |
+| Clube | álbuns/fotos do encontro em canário opt-in (`cf_albums=1`) com D1/R2 privado; mural em `cf_mural=1`; ciclo de livro único, participação/progresso, pedido de conclusão e ações administrativas de concluir/desfazer, presença, inclusão, remoção e correção de progresso em `cf_club_cycle=1` (ações administrativas exigem `cf_admin=1`); edição de livro/ciclo, modo livre, confirmação de outras reuniões, reconciliação de duplicidades e encerramento/histórico ainda pendentes; capas seguem no fluxo existente |
 | Chat | operações normais integradas; editor administrativo de cards fixados e demais wrappers legados pendentes |
 | Notificações | leitura/lida/ocultação em canário; composição administrativa e entrega push ainda Supabase |
 | Administração | fila Cloudflare limitada à finalização de livros pessoais em canário; remoção de conta, ranking, logs e demais ações não migrados integralmente |
@@ -301,9 +301,18 @@ A PR #4 permanece draft. O cutover depende da comparação byte a byte dos 1.089
 - Smoke da v32: `/health` **200** com D1/R2 prontos; autoinscrição e confirmação de encontro sem sessão retornaram **401**. Nenhuma migration ou linha de negócio em D1/R2 foi alterada; a tabela temporária de transporte foi removida.
 - A validação autenticada destas operações com sessão Google continua pendente; não houve cutover de produção.
 
+## Continuação — correção administrativa de progresso em staging
+
+- Foi implementada `POST /api/v1/admin/club/participants/progress`, limitada a administradores, ciclo ativo de livro único e uma participação D1/configuração sem conclusão ou recompensa. A operação grava progresso e espelho canônico juntos em lote, com comparação concorrente e preservação dos demais campos.
+- A interface só usa essa rota na ação de corrigir a página de outro participante, com `cf_club_cycle=1` e `cf_admin=1`. Os outros salvamentos não passam por ela; após a confirmação do Worker, não é feita uma segunda gravação da configuração.
+- Testes locais: **67/67** na suíte serial, incluindo permissões, limites de página, idempotência concorrente, ciclo livre, duplicidade da configuração e preservação de encontro/histórico. `npm run check` analisou 264 scripts/módulos e `git diff --check` passou. GitHub Actions runs `47391650263` (push) e `47391660023` (pull request) passaram; os dois previews Netlify foram publicados para o commit `bd1332b`.
+- O commit `bd1332bedfe0216e982a7cc02ba964ca6c20baf2` foi implantado em `entrelinhas-api-staging` como v33 (`c8a3dea9-fb0c-4f8c-8e57-5e78f9e8895f`), deployment `722d5449-3231-48f3-864c-a2b098c823f9`, em `2026-12-04T18:03:48Z`, com 100% do tráfego de staging. Os 12 módulos foram preservados; o SHA-256 do módulo `domains/club-cycle.mjs` confere com o arquivo do commit (`692c8a77897bbf29d89b7bbc00fc92df977c90fd24c7f225c88fa571514cd7b9`). Bindings D1/R2/Supabase Auth, compatibilidade `2026-11-09` e observabilidade foram preservados. A v32 (`e88461ac-8d34-4d29-a299-62edc9f738b7`) continua como rollback.
+- Smoke da v33: `/health` **200** com D1/R2/Auth prontos; a nova rota administrativa sem sessão retornou **401**. O teste local autenticado confirma as permissões e as gravações no D1; nenhuma correção real de progresso foi feita no staging. A tabela temporária de transporte foi removida; nenhum schema ou dado de negócio foi alterado.
+- A gravação administrativa real com sessão Google ainda não foi verificada. PR #4 continua draft; produção e Supabase Auth permanecem inalterados.
+
 ### Próximos bloqueios antes do cutover
 
-- Migrar e validar os controles ainda pendentes do ciclo (edição do livro/ciclo, ciclo livre, confirmação de outras reuniões, correção de progresso, reconciliação de duplicidades e encerramento/histórico), além dos fluxos restantes nos outros domínios.
+- Migrar e validar os controles ainda pendentes do ciclo (edição do livro/ciclo, ciclo livre, confirmação de outras reuniões, reconciliação de duplicidades e encerramento/histórico), além dos fluxos restantes nos outros domínios.
 - Comparar os bytes dos 1.089 objetos R2 com uma origem ou backup verificável; a tabela `storage.objects` do projeto Supabase continua sem linhas, então a igualdade integral ainda não foi provada.
 - Reexecutar a página de validação com sessão Google na versão atualizada e guardar o resultado/exportação verificável.
 - Manter PR #4 como draft e Supabase Auth como autenticação até a paridade de dados e domínio ser comprovada. Não houve cutover de produção.
