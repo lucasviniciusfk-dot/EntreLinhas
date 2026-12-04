@@ -13,14 +13,14 @@ test('client uses the verified hostname, bearer auth and multipart headers',asyn
   const c=context(),calls=[],api=c.EntreLinhasCloudflareApi.create({client:{auth:auth()},fetch:async(url,init)=>{calls.push({url,init});return Response.json({ok:true,profile:{id:'alice'}})}});
   await api.updateMe({bio:''});await api.uploadFile(new File(['abc'],'photo.png',{type:'image/png'}),'avatar');
   await api.getGlobalSetting('meta_semanal');await api.saveGlobalSetting('meta_semanal',{target:90});await api.saveReading({book_id:'book',current_page:8});await api.awardDailyEpub('2026-11-11');await api.getMonthlyProgress('2026-11');await api.awardPeriod('monthly','2026-11');await api.listChallenges();await api.createChallenge({title:'Desafio'});await api.updateChallenge('ch-1',{title:'Atualizado'});await api.removeChallenge('ch-1');
-  await api.listClubMural('?include_inactive=1');await api.createClubPost({title:'Aviso'});await api.updateClubPost('post-1',{pinned:true});await api.removeClubPost('post-1');await api.reactToClubPost('post-1',true);await api.reactToClubPost('post-1',false);await api.addClubParticipant('alice','cycle-1');
+  await api.listClubMural('?include_inactive=1');await api.createClubPost({title:'Aviso'});await api.updateClubPost('post-1',{pinned:true});await api.removeClubPost('post-1');await api.reactToClubPost('post-1',true);await api.reactToClubPost('post-1',false);await api.addClubParticipant('alice','cycle-1');await api.joinClubCycle('cycle-1');await api.setClubMeetingConfirmation('cycle-1',true);
   await api.listAlbums('?limit=200');await api.createAlbum({name:'Encontro'});await api.updateAlbum('a/b',{locked:false});await api.listPhotos('a/b','&limit=300');await api.uploadClubPhoto(new File(['img'],'foto.png',{type:'image/png'}));await api.addClubPhoto('a/b','file-1');await api.removeClubPhoto('photo-1');await api.getClubPhoto('photo-1');
   assert.equal(calls[0].url,'https://entrelinhas-api-staging.lucasviniciusfk.workers.dev/api/v1/me');
   assert.equal(calls[0].init.headers.get('Authorization'),'Bearer private-test-token');
   assert.equal(calls[1].init.headers.has('Content-Type'),false);
   assert.deepEqual(calls.slice(2).map(x=>x.url.replace('https://entrelinhas-api-staging.lucasviniciusfk.workers.dev','')),[
     '/api/v1/settings/global/meta_semanal','/api/v1/settings/global/meta_semanal','/api/v1/reading','/api/v1/rewards/daily-epub','/api/v1/progress/monthly?period=2026-11','/api/v1/rewards/period','/api/v1/challenges?definitions_only=1','/api/v1/challenges','/api/v1/challenges/ch-1','/api/v1/challenges/ch-1',
-    '/api/v1/club/mural?include_inactive=1','/api/v1/club/mural','/api/v1/club/mural/post-1','/api/v1/club/mural/post-1','/api/v1/club/mural/post-1/reaction','/api/v1/club/mural/post-1/reaction','/api/v1/admin/club/participants/add',
+    '/api/v1/club/mural?include_inactive=1','/api/v1/club/mural','/api/v1/club/mural/post-1','/api/v1/club/mural/post-1','/api/v1/club/mural/post-1/reaction','/api/v1/club/mural/post-1/reaction','/api/v1/admin/club/participants/add','/api/v1/club/participants/join','/api/v1/club/participants/meeting-confirmation',
     '/api/v1/club/albums?limit=200','/api/v1/club/albums','/api/v1/club/albums/a%2Fb','/api/v1/club/albums/photos?album_id=a%2Fb&limit=300','/api/v1/files/upload','/api/v1/club/albums/photos','/api/v1/club/albums/photos/photo-1','/api/v1/club/albums/photos/photo-1/content'
   ]);
 });
@@ -78,6 +78,27 @@ test('club participant addition canary writes only through the authenticated Wor
   assert.equal(await c.entrelV434AdminAdd('alice'),true);assert.equal(legacyCalls,0);assert.equal(managerRefreshes,1);assert.equal(calls.length,2);
   assert.ok(calls.every(call=>call.init.headers.get('Authorization')==='Bearer private-test-token'));
   assert.equal(calls[1].init.method,'POST');assert.deepEqual(JSON.parse(calls[1].init.body),{ref:'alice',cycle_id:'cycle-live'});
+});
+test('club self-join canary records membership through D1 and updates the local cycle view',async()=>{
+  const c=context(),calls=[],applied=[];c.location.search='?cf_club_cycle=1';c.supabaseClient={auth:auth()};let legacyCalls=0;
+  c.prettyInfo=()=>{};c.render=()=>{};c.joinClubMonthV163=()=>{legacyCalls++};
+  c.entrelV434ApplyCloudflareClubParticipant=item=>{applied.push(item);return true};
+  c.fetch=async(url,init)=>{calls.push({url,init});if(url.endsWith('/api/v1/settings/global/clube_ciclo_flexivel_v434'))return Response.json({ok:true,row:{valor:{active:{id:'cycle-live',mode:'single'}}}});if(url.endsWith('/api/v1/club/participants/join'))return Response.json({ok:true,participant:{id:'participant-alice',usuario_id:'alice',ciclo_id:'cycle-live',pagina_atual:0,progresso_pct:0},already_joined:false},{status:201});throw new Error('Unexpected request '+url)};
+  vm.runInContext(readFileSync(new URL('../cloudflare/entrelinhas-data-canaries.js',import.meta.url),'utf8'),c);
+  assert.equal(await c.joinClubMonthV163(),true);assert.equal(legacyCalls,0);assert.equal(applied.length,1);assert.equal(calls.length,2);
+  assert.ok(calls.every(call=>call.init.headers.get('Authorization')==='Bearer private-test-token'));
+  assert.equal(calls[1].init.method,'POST');assert.deepEqual(JSON.parse(calls[1].init.body),{cycle_id:'cycle-live'});
+});
+test('club meeting confirmation canary toggles the explicit state through the authenticated Worker',async()=>{
+  const c=context(),calls=[],applied=[];c.location.search='?cf_club_cycle=1';c.supabaseClient={auth:auth()};let legacyCalls=0;
+  c.prettyInfo=()=>{};c.render=()=>{};c.entrelV434ToggleMeetingConfirm=()=>{legacyCalls++};
+  const value={active:{id:'cycle-live',mode:'single',participants:[{userId:'alice',meeting:{confirmed:false}}]}};
+  c.entrelV434ApplyCloudflareMeetingConfirmation=item=>{applied.push(item);value.active.participants[0].meeting.confirmed=item.confirmed;return true};
+  c.fetch=async(url,init)=>{calls.push({url,init});if(url.endsWith('/api/v1/me'))return Response.json({ok:true,profile:{id:'alice'}});if(url.endsWith('/api/v1/settings/global/clube_ciclo_flexivel_v434'))return Response.json({ok:true,row:{valor:value}});if(url.endsWith('/api/v1/club/participants/meeting-confirmation')){const body=JSON.parse(init.body);return Response.json({ok:true,participant:{id:'participant-alice',user_id:'alice',confirmed:body.confirmed,confirmed_at:body.confirmed?'2026-12-04T17:00:00Z':''},already_set:false})}throw new Error('Unexpected request '+url)};
+  vm.runInContext(readFileSync(new URL('../cloudflare/entrelinhas-data-canaries.js',import.meta.url),'utf8'),c);
+  assert.equal(await c.entrelV434ToggleMeetingConfirm(),true);assert.equal(await c.entrelV434ToggleMeetingConfirm(),true);assert.equal(legacyCalls,0);assert.equal(applied.length,2);assert.equal(applied[0].confirmed,true);assert.equal(applied[1].confirmed,false);
+  assert.equal(calls.length,6);assert.ok(calls.every(call=>call.init.headers.get('Authorization')==='Bearer private-test-token'));
+  assert.deepEqual(calls.filter(call=>call.url.endsWith('/api/v1/club/participants/meeting-confirmation')).map(call=>JSON.parse(call.init.body)),[{cycle_id:'cycle-live',confirmed:true},{cycle_id:'cycle-live',confirmed:false}]);
 });
 test('Cloudflare profile has one writer and never falls back after an ambiguous write',async()=>{
   const c=context(),calls=[];

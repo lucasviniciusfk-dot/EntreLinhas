@@ -144,6 +144,46 @@ test('admin club addition creates one zero-progress D1 participant in the active
   assert.equal((await r.api(route,'admin','POST',{ref:'club-add-other',cycle_id:cycleId})).status,409);
 });
 
+test('meeting confirmation is self-scoped, idempotent and synchronizes a current D1 join into the cycle',async()=>{
+  const cycleId='cycle-meeting-confirm',memberId='club-meeting-member',joinId='club-meeting-join',selfJoinId='club-self-join';
+  for(const [id,name] of [[memberId,'Meeting Member'],[joinId,'Meeting Join'],[selfJoinId,'Self Join']])await r.insert('usuarios',{id,nome:name,email:id+'@example.test',estado:'ativo',is_admin:0,xp:15,pontos:7,atualizado_em:'2026-12-01T00:00:00Z'});
+  await r.db.prepare("INSERT INTO clube_livro_atual(id,titulo,paginas_total,xp_recompensa,pontos_recompensa,status,ativo,criado_em,atualizado_em) VALUES('atual','Meeting book',240,25,10,'active',1,?,?) ON CONFLICT(id) DO UPDATE SET titulo=excluded.titulo,paginas_total=excluded.paginas_total,status=excluded.status,ativo=1").bind('2026-12-01T00:00:00Z','2026-12-03T00:00:00Z').run();
+  await r.insert('clube_livro_participantes',{id:'participant-meeting-admin',livro_id:'atual',usuario_id:memberId,usuario_nome:'Meeting Member',pagina_atual:48,progresso_pct:20,finalizado:0,recompensa_recebida:0,ciclo_id:cycleId});
+  const config={version:4,active:{id:cycleId,mode:'single',status:'active',book:{title:'Meeting book',pages:240},participants:[{id:'participant-meeting-admin',userId:memberId,userName:'Meeting Member',page:48,totalPages:240,progress:20,meeting:{confirmed:false,present:false,extra:'preserve'}}],removedUserIds:[],stats:{participants:1,finished:0,average:20,rewarded:0,confirmed:0,present:0}},history:[{id:'meeting-prior',status:'closed'}]},raw=JSON.stringify(config);
+  await r.db.prepare("INSERT INTO app_configuracoes(usuario_id,id,chave,valor,ativo,atualizado_em) VALUES('global','club-cycle-meeting','clube_ciclo_flexivel_v434',?,1,'2026-12-02T00:00:00Z') ON CONFLICT(usuario_id) DO UPDATE SET id=excluded.id,chave=excluded.chave,valor=excluded.valor,ativo=1,atualizado_em=excluded.atualizado_em").bind(raw).run();
+  await r.db.prepare("INSERT INTO scoped_settings(scope,owner_id,key,value,legacy_user_id,legacy_id,active,updated_at) VALUES('global','global','clube_ciclo_flexivel_v434',?,'global','club-cycle-meeting',1,'2026-12-03T00:00:00Z') ON CONFLICT(scope,owner_id,key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").bind(raw).run();
+  const route='/api/v1/club/participants/meeting-confirmation';
+  assert.equal((await r.api(route,null,'POST',{cycle_id:cycleId,confirmed:true})).status,401);
+  assert.equal((await r.api(route,memberId,'POST',{cycle_id:cycleId,confirmed:'true'})).status,400);
+  assert.equal((await r.api(route,memberId,'POST',{cycle_id:'another-cycle',confirmed:true})).status,409);
+  assert.equal((await r.api(route,joinId,'POST',{cycle_id:cycleId,confirmed:false})).status,404);
+  const pair=await Promise.all(Array.from({length:2},()=>r.api(route,memberId,'POST',{cycle_id:cycleId,confirmed:true})));
+  for(const response of pair)assert.equal(response.status,200,await response.clone().text());
+  const results=await Promise.all(pair.map(response=>response.json()));assert.equal(results.filter(x=>x.already_set===false).length,1);assert.equal(results.filter(x=>x.already_set===true).length,1);
+  const scoped=await r.db.prepare("SELECT value FROM scoped_settings WHERE scope='global' AND owner_id='global' AND key='clube_ciclo_flexivel_v434'").first(),saved=JSON.parse(scoped.value),meeting=saved.active.participants[0].meeting;
+  assert.equal(meeting.confirmed,true);assert.equal(meeting.extra,'preserve');assert.ok(meeting.confirmedAt);assert.equal(saved.active.stats.confirmed,1);assert.equal(saved.history[0].id,'meeting-prior');
+  const legacy=await r.db.prepare("SELECT valor FROM app_configuracoes WHERE usuario_id='global' AND chave='clube_ciclo_flexivel_v434'").first();assert.equal(legacy.valor,raw);
+  const repeated=await r.api(route,memberId,'POST',{cycle_id:cycleId,confirmed:true}),repeatBody=await repeated.json();assert.equal(repeated.status,200);assert.equal(repeatBody.already_set,true);assert.equal(repeatBody.participant.confirmed_at,meeting.confirmedAt);
+  assert.equal((await r.api(route,memberId,'POST',{cycle_id:cycleId,confirmed:false})).status,200);
+  await r.db.prepare("UPDATE scoped_settings SET value=?,updated_at='2026-12-04T16:00:00Z' WHERE scope='global' AND owner_id='global' AND key='clube_ciclo_flexivel_v434'").bind(JSON.stringify({...saved,active:{...saved.active,participants:[],stats:{...saved.active.stats,confirmed:0}}})).run();
+  const repair=await r.api(route,memberId,'POST',{cycle_id:cycleId,confirmed:false}),repairBody=await repair.json();assert.equal(repair.status,200,JSON.stringify(repairBody));assert.equal(repairBody.already_set,false);
+  const repaired=JSON.parse((await r.db.prepare("SELECT value FROM scoped_settings WHERE scope='global' AND owner_id='global' AND key='clube_ciclo_flexivel_v434'").first()).value);assert.equal(repaired.active.participants[0].userId,memberId);assert.equal(repaired.active.participants[0].page,48);assert.equal(repaired.active.participants[0].meeting.confirmed,false);
+  const join=await r.api(route,joinId,'POST',{cycle_id:cycleId,confirmed:true});assert.equal(join.status,201,await join.clone().text());const joinBody=await join.json();assert.equal(joinBody.participant.pagina_atual,0);assert.equal(joinBody.participant.progresso_pct,0);assert.equal(joinBody.participant.recompensa_recebida,false);
+  assert.equal((await r.db.prepare("SELECT COUNT(*) AS total FROM clube_livro_participantes WHERE livro_id='atual' AND ciclo_id=? AND usuario_id=?").bind(cycleId,joinId).first()).total,1);
+  assert.equal((await r.api(route,'admin','POST',{cycle_id:cycleId,confirmed:false})).status,404);
+  const beforeExpired=JSON.parse((await r.db.prepare("SELECT value FROM scoped_settings WHERE scope='global' AND owner_id='global' AND key='clube_ciclo_flexivel_v434'").first()).value),expired={...beforeExpired,active:{...beforeExpired.active,meeting:{confirmDeadline:'2020-01-01'}}};
+  await r.db.prepare("UPDATE scoped_settings SET value=?,updated_at='2026-12-04T16:20:00Z' WHERE scope='global' AND owner_id='global' AND key='clube_ciclo_flexivel_v434'").bind(JSON.stringify(expired)).run();
+  assert.equal((await r.api(route,memberId,'POST',{cycle_id:cycleId,confirmed:true})).status,409);
+  const joinRoute='/api/v1/club/participants/join';assert.equal((await r.api(joinRoute,null,'POST',{cycle_id:cycleId})).status,401);assert.equal((await r.api(joinRoute,selfJoinId,'POST',{cycle_id:'another-cycle'})).status,409);
+  const joinPair=await Promise.all(Array.from({length:2},()=>r.api(joinRoute,selfJoinId,'POST',{cycle_id:cycleId})));for(const response of joinPair)assert.ok([200,201].includes(response.status),await response.clone().text());
+  const joinResults=await Promise.all(joinPair.map(response=>response.json()));assert.equal(joinResults.filter(x=>x.already_joined===false).length,1);assert.equal(joinResults.filter(x=>x.already_joined===true).length,1);
+  assert.equal((await r.api(joinRoute,joinId,'POST',{cycle_id:cycleId})).status,200);assert.equal((await r.api(joinRoute,joinId,'POST',{cycle_id:cycleId})).status,200);
+  const finalConfig=JSON.parse((await r.db.prepare("SELECT value FROM scoped_settings WHERE scope='global' AND owner_id='global' AND key='clube_ciclo_flexivel_v434'").first()).value);assert.deepEqual(finalConfig.active.removedUserIds,[]);assert.equal(finalConfig.active.participants.find(p=>p.userId===joinId).meeting.confirmed,true);assert.equal(finalConfig.active.participants.length,3);assert.equal(finalConfig.active.stats.participants,3);
+  const free={...finalConfig,active:{...finalConfig.active,mode:'free'}};await r.db.prepare("UPDATE scoped_settings SET value=?,updated_at='2026-12-04T16:30:00Z' WHERE scope='global' AND owner_id='global' AND key='clube_ciclo_flexivel_v434'").bind(JSON.stringify(free)).run();
+  assert.equal((await r.api(route,memberId,'POST',{cycle_id:cycleId,confirmed:true})).status,409);
+  assert.equal((await r.api(joinRoute,selfJoinId,'POST',{cycle_id:cycleId})).status,409);
+});
+
 test('monthly verified progress recognizes JSON booleans from approved club requests',async()=>{
   const month=new Date().toISOString().slice(0,7);
   const response=await r.api('/api/v1/progress/monthly?period='+month,'alice');

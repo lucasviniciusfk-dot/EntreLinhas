@@ -289,6 +289,15 @@ A PR #4 permanece draft. O cutover depende da comparação byte a byte dos 1.089
 - Smoke test da v31: `/health` **200** com D1/R2/Auth prontos; listagem de participantes e inclusão administrativa sem sessão retornaram **401**. O deploy e o smoke test não aplicaram migrations nem alteraram linhas D1/R2.
 - A inclusão se limita ao canário do ciclo de livro único. A gravação administrativa real com sessão Google na v31 continua pendente.
 
+## Continuação — entrada no ciclo e confirmação pessoal do encontro
+
+- A rota autenticada `POST /api/v1/club/participants/join` permite autoinscrição no ciclo ativo de livro único. Configuração e D1 são gravados juntos sob guarda concorrente; progresso e recompensa começam em zero. Reenvios convergem para uma participação e dados inconsistentes ou participação removida exigem reconciliação.
+- `joinClubMonthV163` usa essa rota no canário. A rota `POST /api/v1/club/participants/meeting-confirmation` permite que cada pessoa altere somente sua própria confirmação, usando um booleano explícito para que reenvios não invertam o estado.
+- A confirmação compara o espelho canônico e preserva os outros dados do encontro, participantes e histórico. A primeira confirmação pode criar a participação em D1 junto à configuração; se a configuração e D1 divergirem, há conflito para reconciliação explícita.
+- O prazo de confirmação do encontro também é verificado no Worker; uma chamada direta à API após o prazo recebe conflito, mesmo que ignore o botão ocultado na interface.
+- Os botões de participação e confirmação usam o cliente autenticado e atualizam a tela com o resultado do Worker. O modo de leitura livre continua fora deste fluxo.
+- Testes direcionados do Clube e cliente: **23/23**. Suíte completa: **64/64** em execução serial após uma falha temporária `ENOBUFS` do Miniflare na rodada paralela. `npm run check` analisou **264** scripts/módulos e `git diff --check` passou. A publicação no branch, CI, previews e staging ainda está pendente; nenhum dado remoto foi alterado por esta implementação.
+
 ### Próximos bloqueios antes do cutover
 
 - Migrar e validar os controles ainda pendentes do ciclo (edição do livro/ciclo, ciclo livre, confirmação de outras reuniões, correção de progresso, reconciliação de duplicidades e encerramento/histórico), além dos fluxos restantes nos outros domínios.

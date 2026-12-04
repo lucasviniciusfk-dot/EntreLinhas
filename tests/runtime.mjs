@@ -11,7 +11,7 @@ export async function runtime() {
     outboundService:request=>{
       const token=(request.headers.get('Authorization')||'').replace('Bearer ','');
       if(token==='unavailable')return Response.json({error:'unavailable'},{status:503});
-      if(!['alice','bob','admin','new'].includes(token))return Response.json({error:'invalid'},{status:401});
+      if(!['alice','bob','admin','new','club-meeting-member','club-meeting-join','club-self-join'].includes(token))return Response.json({error:'invalid'},{status:401});
       return Response.json({id:token,email:token+'@example.test',user_metadata:{full_name:token, is_admin:true}});
     }
   });
