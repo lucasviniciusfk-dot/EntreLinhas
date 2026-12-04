@@ -1,0 +1,180 @@
+{
+  "checkedAtLocal": "2026-11-28",
+  "lastRecheckedAtUtc": "2026-12-04T13:57:57Z",
+  "source": {
+    "service": "Supabase",
+    "schema": "public",
+    "projectId": "jxzcuqwlnqxnhftffbjx"
+  },
+  "destination": {
+    "service": "Cloudflare D1",
+    "database": "entrelinhas-staging",
+    "databaseId": "6fe9cebc-cccf-4de0-b7bd-abbdaa2d31ad"
+  },
+  "scope": {
+    "sourceTables": 48,
+    "sourceRows": 9734,
+    "d1RowsAcrossSourceTables": 9734,
+    "rowCountMismatches": [],
+    "d1TableCount": 55,
+    "additiveD1SupportTables": 7
+  },
+  "reconciliation": {
+    "sourceRowsChanged": 0,
+    "productionChanged": false,
+    "totalRowsInsertedInThisReconciliation": 351,
+    "supportRowsInsertedInThisReconciliation": 3,
+    "exactRowSets": [
+      {
+        "rows": 22,
+        "note": "profile and related rows synchronized earlier in this continuation; original IDs preserved and canonical content verified"
+      },
+      {
+        "rows": 328,
+        "note": "missing primary-key rows in admin_logs, app_notificacoes, entrel_reward_claims_v510, livros_pessoais, metas_diarias, ranking_snapshots, solicitacoes_validacao, usuario_desafios, usuario_molduras; all selected rows verified against source after insert"
+      },
+      {
+        "rows": 1,
+        "table": "admin_logs",
+        "note": "new source row observed after the first key scan; inserted and verified"
+      }
+    ],
+    "guardedUpdates": [
+      {
+        "table": "app_configuracoes",
+        "rows": 2,
+        "contentAfterUpdate": "all 21 rows match canonically"
+      },
+      {
+        "table": "livros_pessoais",
+        "rows": 26,
+        "fields": [
+          "atualizado_em",
+          "dados",
+          "progresso"
+        ],
+        "note": "source timestamp newer; checked all 189 rows for these divergent fields and epub_storage_path afterward"
+      },
+      {
+        "table": "ranking_snapshots",
+        "rows": 20,
+        "fields": [
+          "atualizado_em",
+          "medalhas",
+          "pontos",
+          "sequencia",
+          "livros",
+          "paginas"
+        ],
+        "note": "source timestamp newer; all 1777 rows match after update"
+      },
+      {
+        "table": "admin_logs",
+        "rows": 1,
+        "fields": [
+          "detalhe"
+        ],
+        "note": "D1 detail was a strict prefix of the source value; updated with an optimistic guard and verified"
+      },
+      {
+        "table": "entrel_app_snapshot_v257 and entrel_app_snapshot_v260",
+        "rows": 2,
+        "fields": [
+          "snapshot",
+          "updated_at"
+        ],
+        "note": "Both global snapshots were re-synced after the live source advanced; latest D1 values match source byte-for-byte by SHA-256, with the immediately previous D1 values backed up in private R2 and local gitignored files"
+      },
+      {
+        "table": "entrel_user_library_snapshot_v259",
+        "rows": 4,
+        "fields": [
+          "snapshot",
+          "updated_at"
+        ],
+        "note": "Four source-newer rows updated under optimistic guards after exact R2 backups; the other seven sub-limit rows match canonically"
+      },
+      {
+        "table": "entrel_user_snapshot_v260",
+        "rows": 8,
+        "fields": [
+          "snapshot",
+          "updated_at"
+        ],
+        "note": "Eight source-newer sub-limit rows updated under optimistic guards after exact R2 backups; all 16 sub-limit rows now match canonically"
+      }
+    ],
+    "largeBookCover": {
+      "table": "livros_pessoais",
+      "sourceCharacters": 3654546,
+      "d1Characters": 3654546,
+      "verifiedExact": true,
+      "note": "written to staging in chunks to stay below the tool request limit"
+    }
+  },
+  "largeSnapshotArchives": [
+    {
+      "table": "entrel_user_library_snapshot_v259",
+      "rows": 1,
+      "sourceCharacters": 4687651,
+      "sourceBytes": 4687666,
+      "r2Parts": 45,
+      "oldD1OriginalsPreserved": 5,
+      "authenticatedRoute": "/api/v1/me/snapshots/library-v259",
+      "readBackVerified": true,
+      "status": "source snapshot preserved in private R2 and downloadable by its authenticated owner; D1 original retained"
+    },
+    {
+      "table": "entrel_user_snapshot_v260",
+      "rows": 2,
+      "sourceCharacters": [
+        4848480,
+        8853495
+      ],
+      "sourceBytes": [
+        4849858,
+        8854454
+      ],
+      "r2PartsPerRow": 45,
+      "oldD1OriginalsPreserved": 2,
+      "authenticatedRoute": "/api/v1/me/snapshots/v260",
+      "readBackVerified": true,
+      "status": "source snapshots preserved in private R2 for owner-only export; both original D1 rows retained"
+    },
+    {
+      "table": "entrel_app_snapshot_v257 and entrel_app_snapshot_v260",
+      "rows": 2,
+      "byteDifferencesAfterLatestSync": 0,
+      "sourceUpdatedAt": "2026-11-29T02:18:30.012381Z",
+      "verifiedAtUtc": "2026-11-29T02:32:31Z",
+      "oldD1OriginalsPreserved": 2,
+      "additionalPreUpdateD1Backups": 2,
+      "status": "latest source and D1 snapshot bytes have identical SHA-256; every prior D1 value remains preserved"
+    }
+  ],
+  "storageInventory": {
+    "checkedAtUtc": "2026-12-04T13:57:57Z",
+    "supabaseBuckets": [
+      {"name": "capas", "public": true, "storageObjects": 0},
+      {"name": "epubs", "public": false, "storageObjects": 0}
+    ],
+    "activeD1FileAssets": 1089,
+    "activeAssetObjectsFoundInR2": 1089,
+    "missingActiveAssetObjects": 0,
+    "activeAssetSizeMismatches": 0,
+    "totalR2Objects": 1343,
+    "totalR2Bytes": 2366504404,
+    "byteComparisonAgainstSupabase": "not possible: storage.objects contains zero rows for both existing source buckets"
+  },
+  "backups": {
+    "location": ".migration-private/",
+    "gitignored": true,
+    "includes": "pre-update and pre-insert source/D1 rows for changes in this reconciliation; latest pre-update global snapshot rows are preserved in private R2 and gitignored local files; large snapshots are also archived in private R2 with read-back hashes"
+  },
+  "limitations": [
+    "Row-count equality is a point-in-time result while Supabase production remains active.",
+    "All 1089 active D1 asset references resolve in R2 and match the stored byte lengths, but their original Supabase Storage buckets currently contain zero objects, so source-to-R2 byte equality cannot be established.",
+    "Several frontend domains and historical snapshot readers still use Supabase."
+  ],
+  "cutoverApproved": false
+}

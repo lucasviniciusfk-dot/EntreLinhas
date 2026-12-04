@@ -1,0 +1,92 @@
+{
+  "worker": "entrelinhas-api-staging",
+  "environment": "staging",
+  "sourceCommit": "b9023c878287ad7b37457af5b8e09e08ad716557",
+  "pullRequestUrl": "https://github.com/lucasviniciusfk-dot/EntreLinhas/pull/4",
+  "versionNumber": 26,
+  "versionId": "7ac38966-ad7c-47be-92b5-280fcb01201d",
+  "deploymentId": "04c0e6e5-49e0-4901-8e05-3926affb8567",
+  "trafficPercent": 100,
+  "rollbackVersionId": "c1f57051-4c46-4f9a-a84a-bb5ce80b7d57",
+  "publishedAtUtc": "2026-11-29T02:20:05.262841Z",
+  "publishedAtLocal": "2026-11-28T23:20:05.262841-03:00",
+  "compatibilityDate": "2026-11-09",
+  "sourceAssembly": "All 11 Worker modules were uploaded from the checked-out b9023c8 commit.",
+  "modules": [
+    "worker.mjs",
+    "achievement-catalog.mjs",
+    "achievement-rules.mjs",
+    "domains/achievements.mjs",
+    "domains/challenges.mjs",
+    "domains/chat.mjs",
+    "domains/http.mjs",
+    "domains/library.mjs",
+    "domains/profile.mjs",
+    "domains/settings.mjs",
+    "domains/snapshots.mjs"
+  ],
+  "bindings": [
+    {
+      "name": "DB",
+      "type": "d1",
+      "database_id": "6fe9cebc-cccf-4de0-b7bd-abbdaa2d31ad"
+    },
+    {
+      "name": "FILES",
+      "type": "r2_bucket",
+      "bucket_name": "entrelinhas-staging-private"
+    },
+    {
+      "name": "SUPABASE_PUBLISHABLE_KEY",
+      "type": "plain_text"
+    },
+    {
+      "name": "SUPABASE_URL",
+      "type": "plain_text"
+    }
+  ],
+  "observabilityPreserved": true,
+  "remoteChecks": {
+    "healthStatus": 200,
+    "unauthenticatedLibrarySnapshot": 401,
+    "unauthenticatedUserSnapshot": 401,
+    "unauthenticatedChallengeList": 401,
+    "unauthenticatedAdminChallengeQueue": 401,
+    "previewCorsPreflight": 204,
+    "previewCorsOrigin": "https://deploy-preview-4--entrelinhasoff.netlify.app",
+    "corsAuthorizationContentTypeIfMatch": true
+  },
+  "localChecks": {
+    "npmTestPassed": 51,
+    "npmTestFailed": 0,
+    "npmRunCheckParsed": 264
+  },
+  "githubChecks": {
+    "actionsRunId": 46215157891,
+    "actionsValidatedCommit": "b9023c878287ad7b37457af5b8e09e08ad716557",
+    "actionsConclusion": "success",
+    "actionsJobsStarted": true,
+    "previousCancelledRunId": 43097962263,
+    "netlifyEntreLinhasoff": "success",
+    "netlifyImaginativeBiscotti": "success"
+  },
+  "databaseChanges": {
+    "stagingMigrationsApplied": false,
+    "stagingRowsChanged": true,
+    "stagingSupportRowsInserted": 3,
+    "largeSnapshotsArchivedInR2": 3,
+    "postDeploymentGlobalSnapshotsResynced": 2,
+    "postDeploymentSnapshotVerification": "source and D1 bytes match by SHA-256 after guarded updates and pre-update backups",
+    "latestSourceSnapshotUpdatedAtUtc": "2026-11-29T02:18:30.012381Z",
+    "storageInventoryCheckedAtUtc": "2026-12-04T13:57:57Z",
+    "activeFileAssetsFoundInR2": 1089,
+    "activeFileAssetSizeMismatches": 0,
+    "sourceSupabaseStorageObjects": 0,
+    "sourceToR2ByteComparisonPossible": false,
+    "productionChanged": false
+  },
+  "realGoogleSessionTest": "user-reported passed; no downloadable report captured in the isolated browser session",
+  "realGoogleSessionArtifactCaptured": false,
+  "previousDeploymentId": "16097246-3a71-4412-95a3-a749a286f419",
+  "versionNumberBefore": 25
+}
