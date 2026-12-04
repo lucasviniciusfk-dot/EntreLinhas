@@ -213,3 +213,10 @@ A PR #4 permanece draft. O cutover depende da comparação byte a byte dos 1.089
 - As duas linhas do D1 foram atualizadas com condição sobre o estado anterior e o `updated_at` da origem. A verificação posterior comparou os bytes completos por SHA-256: ambos iguais; o timestamp gravado foi `2026-11-29T02:18:30.012381Z`.
 - Apenas D1/R2 de staging foram alterados. A origem Supabase e a produção não receberam gravações.
 - O usuário relatou que Google e arquivos passaram na versão 25. Esse resultado é registrado como relato; falta validar com a sessão real a rota `library-v259` publicada na versão 26.
+
+## Inventário atual de arquivos — 2026-12-04
+
+- A leitura de staging encontrou 1.089 referências ativas em `file_assets`; todas têm objeto em R2 e os 1.089 tamanhos conferem. O bucket privado contém 1.343 objetos no total, incluindo material de preservação; nenhum objeto foi modificado nesta checagem.
+- A consulta somente de leitura ao projeto Supabase encontrou os buckets `capas` (público) e `epubs` (privado), mas zero registros em `storage.objects` nos dois. Portanto, não há inventário/cópia de origem disponível nessa tabela para comparar os bytes dos 1.089 objetos ativos com o R2.
+- A contagem zero não prova que os arquivos correspondentes estejam preservados nem permite classificá-los como órfãos. Antes de qualquer limpeza ou de declarar igualdade integral, é necessário localizar uma origem/backup verificável ou confirmar que os objetos Supabase foram migrados anteriormente.
+- Essa checagem não alterou Supabase, D1, R2 ou produção. O teste autenticado da nova exportação continua pendente na sessão do usuário.

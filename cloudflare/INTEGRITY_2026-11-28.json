@@ -1,6 +1,6 @@
 {
   "checkedAtLocal": "2026-11-28",
-  "lastRecheckedAtUtc": "2026-11-29T02:32:31Z",
+  "lastRecheckedAtUtc": "2026-12-04T13:57:57Z",
   "source": {
     "service": "Supabase",
     "schema": "public",
@@ -152,6 +152,20 @@
       "status": "latest source and D1 snapshot bytes have identical SHA-256; every prior D1 value remains preserved"
     }
   ],
+  "storageInventory": {
+    "checkedAtUtc": "2026-12-04T13:57:57Z",
+    "supabaseBuckets": [
+      {"name": "capas", "public": true, "storageObjects": 0},
+      {"name": "epubs", "public": false, "storageObjects": 0}
+    ],
+    "activeD1FileAssets": 1089,
+    "activeAssetObjectsFoundInR2": 1089,
+    "missingActiveAssetObjects": 0,
+    "activeAssetSizeMismatches": 0,
+    "totalR2Objects": 1343,
+    "totalR2Bytes": 2366504404,
+    "byteComparisonAgainstSupabase": "not possible: storage.objects contains zero rows for both existing source buckets"
+  },
   "backups": {
     "location": ".migration-private/",
     "gitignored": true,
@@ -159,7 +173,7 @@
   },
   "limitations": [
     "Row-count equality is a point-in-time result while Supabase production remains active.",
-    "R2 file verification remains size-based for 1089 active objects; byte-by-byte comparison is incomplete.",
+    "All 1089 active D1 asset references resolve in R2 and match the stored byte lengths, but their original Supabase Storage buckets currently contain zero objects, so source-to-R2 byte equality cannot be established.",
     "Several frontend domains and historical snapshot readers still use Supabase."
   ],
   "cutoverApproved": false

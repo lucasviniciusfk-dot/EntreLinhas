@@ -78,6 +78,11 @@
     "postDeploymentGlobalSnapshotsResynced": 2,
     "postDeploymentSnapshotVerification": "source and D1 bytes match by SHA-256 after guarded updates and pre-update backups",
     "latestSourceSnapshotUpdatedAtUtc": "2026-11-29T02:18:30.012381Z",
+    "storageInventoryCheckedAtUtc": "2026-12-04T13:57:57Z",
+    "activeFileAssetsFoundInR2": 1089,
+    "activeFileAssetSizeMismatches": 0,
+    "sourceSupabaseStorageObjects": 0,
+    "sourceToR2ByteComparisonPossible": false,
     "productionChanged": false
   },
   "realGoogleSessionTest": "user-reported passed; no downloadable report captured in the isolated browser session",
