@@ -19,7 +19,7 @@ function isCurrentParticipant(config,userId){return (config.active?.participants
 
 export function handleClubCycle(request,env,context){
   const {uid,headers,isAdmin}=context,url=new URL(request.url);
-  if(!['/api/v1/club/participants','/api/v1/club/participants/me','/api/v1/club/participants/join','/api/v1/club/participants/meeting-confirmation','/api/v1/admin/club/participants/presence','/api/v1/admin/club/participants/remove','/api/v1/admin/club/participants/add','/api/v1/admin/club/participants/progress','/api/v1/admin/club/cycle/meeting'].includes(url.pathname))return null;
+  if(!['/api/v1/club/participants','/api/v1/club/participants/me','/api/v1/club/participants/join','/api/v1/club/participants/meeting-confirmation','/api/v1/admin/club/participants/presence','/api/v1/admin/club/participants/remove','/api/v1/admin/club/participants/add','/api/v1/admin/club/participants/progress','/api/v1/admin/club/cycle/meeting','/api/v1/admin/club/cycle/book'].includes(url.pathname))return null;
   return result(headers,async()=>{
     if(url.pathname==='/api/v1/club/participants/join'&&request.method==='POST'){
       const b=await body(request,8192),cycle=text(b.cycle_id,160,'Identificador do ciclo',true),{record,source,config}=await clubCycleConfigRecord(env.DB),active=config.active;
@@ -275,6 +275,61 @@ export function handleClubCycle(request,env,context){
       }
       return reply(headers,{cycle_id:cycle,meeting,already_set:false,updated_at:at});
     }
+    if(url.pathname==='/api/v1/admin/club/cycle/book'&&request.method==='PATCH'){
+      requireAdmin(context);
+      const b=await body(request,8192),cycle=text(b.cycle_id,160,'Identificador do ciclo',true),input=b.settings,bookInput=b.book;
+      if(!input||typeof input!=='object'||Array.isArray(input)||!bookInput||typeof bookInput!=='object'||Array.isArray(bookInput))throw new DomainError('Dados do livro e do ciclo inválidos.');
+      const settingKeys=new Set(['name','started_at','deadline','xp','points']),bookKeys=new Set(['title','author','genre','pages','description']);
+      if(Object.keys(input).some(key=>!settingKeys.has(key))||Object.keys(bookInput).some(key=>!bookKeys.has(key)))throw new DomainError('O pedido contém campos fora do livro e do ciclo.');
+      const name=text(input.name,120,'Nome do ciclo',true),startedAt=text(input.started_at,10,'Data de início',true),deadline=text(input.deadline,10,'Prazo'),xp=integer(input.xp,0,100000,'XP'),points=integer(input.points,0,100000,'Pontos');
+      const title=text(bookInput.title,240,'Título do livro',true),author=text(bookInput.author,200,'Autor'),genre=text(bookInput.genre,100,'Gênero'),pages=integer(bookInput.pages,1,100000,'Total de páginas'),description=text(bookInput.description,2000,'Descrição');
+      const validDate=value=>!value||value.length===10&&value[4]==='-'&&value[7]==='-'&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+      if(!validDate(startedAt)||!validDate(deadline)||deadline&&deadline<startedAt)throw new DomainError('A data de início ou o prazo do ciclo é inválido.');
+      const {record,source,config}=await clubCycleConfigRecord(env.DB),active=config.active;
+      if(!active||String(active.id||'')!==cycle||active.status&&!['active','ativo','em_andamento'].includes(String(active.status).toLowerCase()))throw new DomainError('O ciclo solicitado não está ativo.',409);
+      if(String(active.mode||'single')!=='single')throw new DomainError('A edição neste canário cobre apenas ciclos ativos de livro único.',409);
+      const currentBook=object(active.book),mirror=await first(env.DB,"SELECT titulo,autor,genero,paginas_total,prazo,xp_recompensa,pontos_recompensa,descricao,ativo,status,atualizado_em FROM clube_livro_atual WHERE id='atual' LIMIT 1");
+      if(!mirror||Number(mirror.ativo)!==1||/encerr|arquiv|inativ|conclu|finaliz|closed|finish/i.test(String(mirror.status||'')))throw new DomainError('O Livro do Clube ativo não está disponível para edição.',409);
+      const current={title:String(currentBook.title??mirror.titulo??''),author:String(currentBook.author??mirror.autor??''),genre:String(currentBook.genre??mirror.genero??''),pages:Number(currentBook.pages??mirror.paginas_total)||1,description:String(currentBook.description??mirror.descricao??''),name:String(active.name||''),startedAt:String(active.startedAt||startedAt).slice(0,10),deadline:String(active.deadline??mirror.prazo??'').slice(0,10),xp:Number(active.xp??mirror.xp_recompensa)||0,points:Number(active.points??mirror.pontos_recompensa)||0};
+      if(String(mirror.titulo||'')!==current.title||String(mirror.autor||'')!==current.author||String(mirror.genero||'')!==current.genre||Number(mirror.paginas_total)!==current.pages||String(mirror.descricao||'')!==current.description||String(mirror.prazo||'').slice(0,10)!==current.deadline||Number(mirror.xp_recompensa)!==current.xp||Number(mirror.pontos_recompensa||0)!==current.points)throw new DomainError('Os dados do livro/ciclo divergem entre o ciclo e o Livro do Clube; reconcilie antes de editar.',409);
+      const requested={title,author,genre,pages,description,name,startedAt,deadline,xp,points},matches=Object.keys(requested).every(key=>current[key]===requested[key]);
+      if(matches)return reply(headers,{cycle_id:cycle,active,already_set:true,updated_at:String(record?.updated_at||'')});
+      const participants=Array.isArray(active.participants)?active.participants:[],cycleRows=await all(env.DB,"SELECT pagina_atual,progresso_pct,finalizado,recompensa_recebida FROM clube_livro_participantes WHERE livro_id='atual' AND ciclo_id=? LIMIT 400",cycle);
+      const hasActivity=participants.some(p=>p?.active!==false&&((Number(p?.page??p?.pagina_atual)||0)>0||(Number(p?.progress??p?.progresso_pct)||0)>0||p?.finished||p?.rewarded||presentValue(p?.recompensa_recebida)))||cycleRows.some(row=>Number(row.pagina_atual)>0||Number(row.progresso_pct)>0||Number(row.finalizado)===1||Number(row.recompensa_recebida)===1);
+      if(pages!==current.pages&&hasActivity)throw new DomainError('O total de páginas não pode mudar depois que alguém começou a leitura; preserve o progresso e reconcilie primeiro.',409);
+      if(startedAt!==current.startedAt&&hasActivity)throw new DomainError('A data de início não pode mudar depois que alguém começou a leitura; preserve o progresso e reconcilie primeiro.',409);
+      if(pages!==current.pages)active.participants=participants.map(p=>p?.active===false?p:{...p,totalPages:pages});
+      active.name=name;active.startedAt=startedAt;active.deadline=deadline;active.xp=xp;active.points=points;active.book={...currentBook,title,author,genre,pages,description};
+      const oldValue=typeof record?.value==='string'?record.value:JSON.stringify(record?.value??{}),oldUpdated=String(record?.updated_at||''),at=stamp(),nextValue=JSON.stringify(config);
+      const cycleGuard="EXISTS(SELECT 1 FROM clube_livro_atual WHERE id='atual' AND ativo=1 AND status=? AND atualizado_em=? AND titulo=? AND COALESCE(autor,'')=? AND COALESCE(genero,'')=? AND paginas_total=? AND COALESCE(prazo,'')=? AND xp_recompensa=? AND COALESCE(pontos_recompensa,0)=? AND COALESCE(descricao,'')=?)";
+      const configGuard=source==='scoped'
+        ?"EXISTS(SELECT 1 FROM scoped_settings WHERE scope='global' AND owner_id='global' AND key=? AND value=? AND COALESCE(updated_at,'')=?)"
+        :"EXISTS(SELECT 1 FROM app_configuracoes WHERE usuario_id=? AND id=? AND chave=? AND valor=? AND COALESCE(atualizado_em,'')=?)";
+      const progressGuard=pages!==current.pages||startedAt!==current.startedAt?" AND NOT EXISTS(SELECT 1 FROM clube_livro_participantes WHERE livro_id='atual' AND ciclo_id=? AND (COALESCE(pagina_atual,0)>0 OR COALESCE(progresso_pct,0)>0 OR COALESCE(finalizado,0)=1 OR COALESCE(recompensa_recebida,0)=1))":"";
+      const guardParams=[mirror.status,mirror.atualizado_em,mirror.titulo,mirror.autor||'',mirror.genero||'',mirror.paginas_total,mirror.prazo||'',mirror.xp_recompensa,mirror.pontos_recompensa||0,mirror.descricao||''];
+      if(source==='scoped')guardParams.push(CONFIG_KEY,oldValue,oldUpdated);else guardParams.push(record?.usuario_id,record?.id,CONFIG_KEY,oldValue,oldUpdated);
+      if(progressGuard)guardParams.push(cycle);
+      // D1 commits a batch when a conditional UPDATE affects zero rows; this CHECK failure rolls the full batch back.
+      const bindAbort=(predicate,params)=>env.DB.prepare("INSERT INTO scoped_settings(scope,owner_id,key,value,updated_at) SELECT '__cycle_edit_guard__','global','club-cycle-edit','{}',? WHERE NOT ("+predicate+")").bind(at,...params);
+      const transactionGuard=bindAbort(cycleGuard+" AND "+configGuard+progressGuard,guardParams);
+      const settingsUpdate=source==='scoped'
+        ?env.DB.prepare("UPDATE scoped_settings SET value=?,updated_at=? WHERE scope='global' AND owner_id='global' AND key=? AND value=? AND COALESCE(updated_at,'')=?").bind(nextValue,at,CONFIG_KEY,oldValue,oldUpdated)
+        :env.DB.prepare("UPDATE app_configuracoes SET valor=?,atualizado_em=? WHERE usuario_id=? AND id=? AND chave=? AND valor=? AND COALESCE(atualizado_em,'')=?").bind(nextValue,at,record?.usuario_id,record?.id,CONFIG_KEY,oldValue,oldUpdated);
+      const writtenConfigGuard=source==='scoped'
+        ?"EXISTS(SELECT 1 FROM scoped_settings WHERE scope='global' AND owner_id='global' AND key=? AND value=? AND updated_at=?)"
+        :"EXISTS(SELECT 1 FROM app_configuracoes WHERE usuario_id=? AND id=? AND chave=? AND valor=? AND atualizado_em=?)";
+      const writtenConfigParams=source==='scoped'?[CONFIG_KEY,nextValue,at]:[record?.usuario_id,record?.id,CONFIG_KEY,nextValue,at];
+      const settingsWriteGuard=bindAbort(writtenConfigGuard,writtenConfigParams);
+      const mirrorUpdate=source==='scoped'
+        ?env.DB.prepare("UPDATE clube_livro_atual SET titulo=?,autor=?,genero=?,paginas_total=?,prazo=?,xp_recompensa=?,pontos_recompensa=?,descricao=?,atualizado_em=? WHERE id='atual' AND ativo=1 AND status=? AND atualizado_em=? AND titulo=? AND COALESCE(autor,'')=? AND COALESCE(genero,'')=? AND paginas_total=? AND COALESCE(prazo,'')=? AND xp_recompensa=? AND COALESCE(pontos_recompensa,0)=? AND COALESCE(descricao,'')=? AND EXISTS(SELECT 1 FROM scoped_settings WHERE scope='global' AND owner_id='global' AND key=? AND value=? AND updated_at=?)").bind(title,author,genre,pages,deadline||null,xp,points,description,at,mirror.status,mirror.atualizado_em,mirror.titulo,mirror.autor||'',mirror.genero||'',mirror.paginas_total,mirror.prazo||'',mirror.xp_recompensa,mirror.pontos_recompensa||0,mirror.descricao||'',CONFIG_KEY,nextValue,at)
+        :env.DB.prepare("UPDATE clube_livro_atual SET titulo=?,autor=?,genero=?,paginas_total=?,prazo=?,xp_recompensa=?,pontos_recompensa=?,descricao=?,atualizado_em=? WHERE id='atual' AND ativo=1 AND status=? AND atualizado_em=? AND titulo=? AND COALESCE(autor,'')=? AND COALESCE(genero,'')=? AND paginas_total=? AND COALESCE(prazo,'')=? AND xp_recompensa=? AND COALESCE(pontos_recompensa,0)=? AND COALESCE(descricao,'')=? AND EXISTS(SELECT 1 FROM app_configuracoes WHERE usuario_id=? AND id=? AND chave=? AND valor=? AND atualizado_em=?)").bind(title,author,genre,pages,deadline||null,xp,points,description,at,mirror.status,mirror.atualizado_em,mirror.titulo,mirror.autor||'',mirror.genero||'',mirror.paginas_total,mirror.prazo||'',mirror.xp_recompensa,mirror.pontos_recompensa||0,mirror.descricao||'',record?.usuario_id,record?.id,CONFIG_KEY,nextValue,at);
+      const completeMirrorGuard="EXISTS(SELECT 1 FROM clube_livro_atual WHERE id='atual' AND ativo=1 AND status=? AND atualizado_em=? AND titulo=? AND COALESCE(autor,'')=? AND COALESCE(genero,'')=? AND paginas_total=? AND COALESCE(prazo,'')=? AND xp_recompensa=? AND COALESCE(pontos_recompensa,0)=? AND COALESCE(descricao,'')=?)";
+      const completeParams=[...writtenConfigParams,mirror.status,at,title,author,genre,pages,deadline||'',xp,points,description];
+      const completionGuard=bindAbort(writtenConfigGuard+" AND "+completeMirrorGuard,completeParams);
+      try{await env.DB.batch([transactionGuard,settingsUpdate,settingsWriteGuard,mirrorUpdate,completionGuard])}
+      catch(error){if(String(error?.message||error).includes('CHECK constraint failed'))throw new DomainError('O livro ou a configuração do ciclo mudou durante o salvamento; atualize os dados antes de tentar de novo.',409);throw error}
+      return reply(headers,{cycle_id:cycle,active,already_set:false,updated_at:at});
+    }
     if(url.pathname==='/api/v1/admin/club/participants/progress'&&request.method==='POST'){
       requireAdmin(context);
       const b=await body(request,8192),cycle=text(b.cycle_id,160,'Identificador do ciclo',true),userId=text(b.ref||b.user_id||b.usuario_id,160,'Participante',true);
@@ -336,17 +391,17 @@ export function handleClubCycle(request,env,context){
       if(participant&&Number(participant.finalizado)===1||participant&&Number(participant.recompensa_recebida)===1)throw new DomainError('A leitura deste ciclo já foi concluída e não pode ser alterada.',409);
       if(participant&&String(participant.ciclo_id||'')!==cycle){
         if(!isCurrentParticipant(config,uid)||!['','legacy_v511'].includes(String(participant.ciclo_id||'')))throw new DomainError('Já existe um registro de outro ciclo para esta conta. A administração precisa reconciliá-lo antes de continuar.',409);
-        const moved=await env.DB.prepare("UPDATE clube_livro_participantes SET ciclo_id=?,pagina_atual=?,progresso_pct=?,usuario_nome=?,atualizado_em=? WHERE id=? AND usuario_id=? AND COALESCE(ciclo_id,'')=? AND COALESCE(finalizado,0)=0 AND COALESCE(recompensa_recebida,0)=0").bind(cycle,page,progress,name,stampNow,participant.id,uid,participant.ciclo_id||'').run();
+        const moved=await env.DB.prepare("UPDATE clube_livro_participantes SET ciclo_id=?,pagina_atual=?,progresso_pct=?,usuario_nome=?,atualizado_em=? WHERE id=? AND usuario_id=? AND COALESCE(ciclo_id,'')=? AND COALESCE(finalizado,0)=0 AND COALESCE(recompensa_recebida,0)=0 AND EXISTS(SELECT 1 FROM clube_livro_atual WHERE id='atual' AND ativo=1 AND paginas_total=?)").bind(cycle,page,progress,name,stampNow,participant.id,uid,participant.ciclo_id||'',total).run();
         if(Number(moved.meta?.changes)!==1)throw new DomainError('A reconciliação da participação não foi confirmada.',409);
       }else if(!participant){
         const id=crypto.randomUUID();
-        const inserted=await env.DB.prepare("INSERT OR IGNORE INTO clube_livro_participantes(id,livro_id,usuario_id,usuario_nome,pagina_atual,progresso_pct,xp_recebido,criado_em,atualizado_em,finalizado,recompensa_recebida,ciclo_id) VALUES(?,'atual',?,?,?,?,0,?,?,0,0,?)").bind(id,uid,name,page,progress,stampNow,stampNow,cycle).run();
+        const inserted=await env.DB.prepare("INSERT OR IGNORE INTO clube_livro_participantes(id,livro_id,usuario_id,usuario_nome,pagina_atual,progresso_pct,xp_recebido,criado_em,atualizado_em,finalizado,recompensa_recebida,ciclo_id) SELECT ?,'atual',?,?,?,?,0,?,?,0,0,? WHERE EXISTS(SELECT 1 FROM clube_livro_atual WHERE id='atual' AND ativo=1 AND paginas_total=?)").bind(id,uid,name,page,progress,stampNow,stampNow,cycle,total).run();
         created=Number(inserted.meta?.changes)===1;
       }
       participant=await first(env.DB,"SELECT id,livro_id,ciclo_id,usuario_id,usuario_nome,pagina_atual,progresso_pct,finalizado,recompensa_recebida,xp_recebido,criado_em,atualizado_em FROM clube_livro_participantes WHERE livro_id='atual' AND usuario_id=? LIMIT 1",uid);
       if(!participant||String(participant.ciclo_id||'')!==cycle)throw new DomainError('A participação pertence a outro ciclo e não foi alterada.',409);
       if(!created&&(Number(participant.pagina_atual)!==page||String(participant.atualizado_em||'')!==stampNow)){
-        const saved=await env.DB.prepare("UPDATE clube_livro_participantes SET pagina_atual=?,progresso_pct=?,usuario_nome=?,atualizado_em=? WHERE id=? AND usuario_id=? AND ciclo_id=? AND COALESCE(finalizado,0)=0 AND COALESCE(recompensa_recebida,0)=0").bind(page,progress,name,stampNow,participant.id,uid,cycle).run();
+        const saved=await env.DB.prepare("UPDATE clube_livro_participantes SET pagina_atual=?,progresso_pct=?,usuario_nome=?,atualizado_em=? WHERE id=? AND usuario_id=? AND ciclo_id=? AND COALESCE(finalizado,0)=0 AND COALESCE(recompensa_recebida,0)=0 AND EXISTS(SELECT 1 FROM clube_livro_atual WHERE id='atual' AND ativo=1 AND paginas_total=?)").bind(page,progress,name,stampNow,participant.id,uid,cycle,total).run();
         if(Number(saved.meta?.changes)!==1)throw new DomainError('O progresso não foi confirmado.',409);
         participant=await first(env.DB,"SELECT id,livro_id,ciclo_id,usuario_id,usuario_nome,pagina_atual,progresso_pct,finalizado,recompensa_recebida,xp_recebido,criado_em,atualizado_em FROM clube_livro_participantes WHERE id=? AND usuario_id=? AND ciclo_id=? LIMIT 1",participant.id,uid,cycle);
       }

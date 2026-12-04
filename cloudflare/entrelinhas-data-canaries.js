@@ -24,6 +24,7 @@
   const clubProgressBusy = new Set();
   const clubMeetingBusy = new Set();
   const clubMeetingSettingsBusy = new Set();
+  const clubBookSettingsBusy = new Set();
   const clubJoinBusy = new Set();
   async function fileUrl(value) {
     const match = text(value).match(/^cf-asset:(.+)$/);
@@ -287,6 +288,12 @@
     try{const result=await api().updateClubCycleMeeting(cycleId,meeting);if(!result.ok||!result.meeting)throw new Error(text(result.error||'A edição do encontro não foi confirmada no Cloudflare.'));return result}
     finally{clubMeetingSettingsBusy.delete(cycleId)}
   }
+  async function saveAdminClubBookCycle(cycle,value){
+    if(!enabled('cf_admin')||!enabled('cf_club_cycle'))throw new Error('Ative cf_admin e cf_club_cycle para editar o livro e o ciclo pelo Cloudflare.');
+    const cycleId=text(cycle);if(!cycleId)throw new Error('Selecione o ciclo ativo.');if(clubBookSettingsBusy.has(cycleId))return false;clubBookSettingsBusy.add(cycleId);
+    try{const result=await api().updateClubCycleBook(cycleId,value);if(!result.ok||!result.active)throw new Error(text(result.error||'A edição do livro e do ciclo não foi confirmada no Cloudflare.'));return result}
+    finally{clubBookSettingsBusy.delete(cycleId)}
+  }
   async function joinClubCycle(){
     const setting=await api().getGlobalSetting('clube_ciclo_flexivel_v434'),active=setting&&setting.row&&parse(setting.row.valor).active;
     if(!setting.ok||!active||!active.id)throw new Error('O ciclo ativo não foi confirmado no Cloudflare.');
@@ -470,6 +477,7 @@
     saveClubParticipant:(cycle,page)=>{if(!enabled('cf_club_cycle'))throw new Error('Ative cf_club_cycle para salvar progresso no Cloudflare.');return api().saveClubParticipant(cycle,page)},
     saveAdminClubParticipantProgress,
     saveAdminClubMeeting,
+    saveAdminClubBookCycle,
     submitClubFinish:requestClubCycleFinish,
     getGlobalSetting:key=>{if(!enabled('cf_settings'))throw new Error('Ative cf_settings para ler configurações do Cloudflare.');return api().getGlobalSetting(key)},
     saveGlobalSetting:(key,value)=>{if(!enabled('cf_settings'))throw new Error('Ative cf_settings para gravar configurações no Cloudflare.');return api().saveGlobalSetting(key,value)},
