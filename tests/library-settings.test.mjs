@@ -34,6 +34,15 @@ test('global goal settings can be read by members and written only by admins',as
   assert.equal((await r.api('/api/v1/settings/user/reader_size','alice','PUT',{value:{size:120}})).status,200);
   assert.equal((await (await r.api('/api/v1/settings/user/reader_size','alice')).json()).row.valor.size,120);
 });
+test('settings reads choose the newer legacy mirror when scoped_settings is stale',async()=>{
+  const key='club_cycle_freshness_test',older='2026-10-27T04:54:50.341Z',newer='2026-11-30T19:49:10.820Z';
+  await r.insert('app_configuracoes',{id:'club-cycle-freshness',usuario_id:'global',chave:key,valor:JSON.stringify({active:{participants:[1,2]}}),ativo:1,atualizado_em:newer});
+  await r.db.prepare('INSERT INTO scoped_settings(scope,owner_id,key,value,legacy_user_id,legacy_id,active,updated_at) VALUES(?,?,?,?,?,?,?,?)').bind('global','global',key,JSON.stringify({active:{participants:[1]}}),'global','club-cycle-freshness',1,older).run();
+  const single=await r.api('/api/v1/settings/global/'+key,'alice');assert.equal(single.status,200);
+  assert.deepEqual((await single.json()).row.valor,{active:{participants:[1,2]}});
+  const all=await r.api('/api/v1/settings','alice');assert.equal(all.status,200);
+  const item=(await all.json()).items.find(row=>row.chave===key);assert.deepEqual(item.valor,{active:{participants:[1,2]}});
+});
 test('book IDs, partial fields and linked reading IDs are preserved',async()=>{
   const created=await r.api('/api/v1/library/books','alice','POST',{id:'book-stable',livro_id:'logical-stable',titulo:'Duna',autor:'Herbert',paginas:200,publico:true,dados:{custom:'kept',reward_applied:true}});
   assert.equal(created.status,201,await created.clone().text());

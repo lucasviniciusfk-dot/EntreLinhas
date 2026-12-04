@@ -112,8 +112,17 @@
     ]);
     if(!pending.ok||!processing.ok||!Array.isArray(pending.items)||!Array.isArray(processing.items))throw new Error('A fila de finalizações do Cloudflare não foi confirmada.');
     const finish=pending.items.concat(processing.items);
-    const challenges=enabled('cf_challenges')?await readChallengeRequests():[];
-    const seen=new Set();return finish.concat(challenges).filter(row=>{const key=text(row.id);if(seen.has(key))return false;seen.add(key);return true});
+    const challenges=enabled('cf_challenges')?await readChallengeRequests():[],club=enabled('cf_club_cycle')?await readClubFinishRequests():[];
+    const seen=new Set();return finish.concat(challenges,club).filter(row=>{const key=text(row.id);if(seen.has(key))return false;seen.add(key);return true});
+  }
+  async function readClubFinishRequests(){
+    if(!enabled('cf_admin')||!enabled('cf_club_cycle'))throw new Error('Ative cf_admin e cf_club_cycle para consultar finalizações do Clube no Cloudflare.');
+    const [pending,processing]=await Promise.all([
+      api().listClubFinishRequests('?source=club_finish_cf_v1&status=pending&limit=120'),
+      api().listClubFinishRequests('?source=club_finish_cf_v1&status=processing&limit=120')
+    ]);
+    if(!pending.ok||!processing.ok||!Array.isArray(pending.items)||!Array.isArray(processing.items))throw new Error('A fila de finalizações do Clube no Cloudflare não foi confirmada.');
+    return pending.items.concat(processing.items);
   }
   async function readChallengeRequests(){
     if(!enabled('cf_challenges'))throw new Error('Ative cf_challenges para consultar os pedidos de desafio no Cloudflare.');
@@ -160,9 +169,10 @@
     if(!enabled('cf_admin'))throw new Error('Ative cf_admin para revisar pedidos do staging.');
     try{
       const rows=await readFinishRequests(),row=rows.find(item=>text(item.id)===text(id));
-      if(!row||row.origem!=='personal_finish_cf_v1'||!/finish|finaliz/i.test(text(row.tipo)))throw new Error('Esta fila aceita somente finalizações pessoais enviadas pelo canário.');
+      const data=parse(row&&row.dados),club=!!row&&enabled('cf_club_cycle')&&data.request_kind==='club_finish';
+      if(!row||(!club&&row.origem!=='personal_finish_cf_v1')||!/finish|finaliz/i.test(text(row.tipo)))throw new Error('Esta fila aceita somente finalizações enviadas pelos canários Cloudflare.');
       const rejected=/reject|recus|reprov/i.test(text(action));
-      const result=rejected?await api().rejectRequest(id,reason||'Solicitação recusada pela administração.'):await api().approveBookFinish(id,reason||'Solicitação aprovada.');
+      const result=rejected?await api().rejectRequest(id,reason||'Solicitação recusada pela administração.'):club?await api().approveClubFinish(id,reason||'Finalização do Livro do Clube aprovada.'):await api().approveBookFinish(id,reason||'Solicitação aprovada.');
       if(!result.ok)throw new Error('O Cloudflare não confirmou a revisão.');
       const state=root.__entrelV452Requests;
       if(state){state.at=0;state.loaded=false;state.fromCache=false;}
@@ -170,6 +180,18 @@
       localSave();render();info(rejected?'Solicitação recusada':'Livro finalizado',rejected?'A recusa foi confirmada no Cloudflare.':'A aprovação e a recompensa foram confirmadas no Cloudflare.');
       return true;
     }catch(e){info('Erro ao revisar',text(e&&e.message||e));return false;}
+  }
+  async function requestClubCycleFinish(){
+    if(!enabled('cf_club_cycle'))throw new Error('Ative cf_club_cycle para finalizar a leitura pelo Cloudflare.');
+    const user=await identity(),config=await api().getGlobalSetting('clube_ciclo_flexivel_v434'),active=config&&config.row&&config.row.valor&&config.row.valor.active;
+    if(!config.ok||!active||!active.id)throw new Error('O ciclo do Clube não foi confirmado no Cloudflare.');
+    if(text(active.mode||'single')!=='single')throw new Error('O canário de finalização ainda cobre apenas o ciclo de livro único.');
+    const cycle=text(active.id),listed=await api().listClubParticipants(cycle);
+    if(!listed.ok||!Array.isArray(listed.items))throw new Error('Os participantes do ciclo não foram confirmados no Cloudflare.');
+    if(!listed.items.some(row=>text(row.usuario_id)===text(user.id))){const joined=await api().saveClubParticipant(cycle,0);if(!joined.ok||!joined.participant)throw new Error('A participação no ciclo não foi confirmada no Cloudflare.');}
+    const result=await api().requestClubFinish(cycle);
+    if(!result.ok||(!result.request_id&&!result.already_pending&&!result.already_rewarded))throw new Error('O pedido de finalização não foi confirmado no Cloudflare.');
+    localSave();render();info(result.already_rewarded?'Livro já finalizado':result.already_pending?'Finalização já enviada':'Finalização enviada',result.already_rewarded?'A conclusão e a recompensa deste ciclo já foram registradas.':'O pedido foi confirmado no Cloudflare; a recompensa depende da aprovação administrativa.');return true;
   }
   async function saveProgress(book, requestedPage) {
     if (!enabled('cf_library')) return false;
@@ -323,6 +345,11 @@
   }
   root.entrelCfReconcileAwards=async function(){if(!enabled('cf_awards'))throw new Error('Ative cf_awards para usar a reconciliação de medalhas no Cloudflare.');return api().reconcileAwards()};
   root.EntreLinhasDataCanaries=Object.freeze({enabled,readLibrary:safeReadLibrary,saveProgress:safeSaveProgress,readFinishRequests,reviewFinishRequest,readChallengeRequests,submitChallengeRequest,reviewChallengeRequest,
+    getClubCycleConfig:key=>{if(!enabled('cf_club_cycle'))throw new Error('Ative cf_club_cycle para consultar o ciclo do Clube no Cloudflare.');return api().getGlobalSetting(key)},
+    saveClubCycleConfig:(key,value)=>{if(!enabled('cf_club_cycle'))throw new Error('Ative cf_club_cycle para salvar o ciclo do Clube no Cloudflare.');return api().saveGlobalSetting(key,value)},
+    readClubParticipants:cycle=>{if(!enabled('cf_club_cycle'))throw new Error('Ative cf_club_cycle para consultar participantes no Cloudflare.');return api().listClubParticipants(cycle)},
+    saveClubParticipant:(cycle,page)=>{if(!enabled('cf_club_cycle'))throw new Error('Ative cf_club_cycle para salvar progresso no Cloudflare.');return api().saveClubParticipant(cycle,page)},
+    submitClubFinish:requestClubCycleFinish,
     getGlobalSetting:key=>{if(!enabled('cf_settings'))throw new Error('Ative cf_settings para ler configurações do Cloudflare.');return api().getGlobalSetting(key)},
     saveGlobalSetting:(key,value)=>{if(!enabled('cf_settings'))throw new Error('Ative cf_settings para gravar configurações no Cloudflare.');return api().saveGlobalSetting(key,value)},
     readGoalProgress:()=>{if(!enabled('cf_library'))throw new Error('Ative cf_library para ler o progresso no Cloudflare.');return api().getGoals('?daily_limit=366')},
@@ -345,4 +372,21 @@
     removeClubPhoto:id=>{if(!enabled('cf_albums'))throw new Error('Ative cf_albums para remover fotos do Cloudflare.');return api().removeClubPhoto(id)},
     claimDailyReward:date=>{if(!enabled('cf_library'))throw new Error('Ative cf_library para confirmar a recompensa diária.');return api().awardDailyEpub(date)}
   });
+  function clubCanaryBlocked(){
+    const message='Esta ação administrativa ainda não foi migrada para o Cloudflare. Desative cf_club_cycle para continuar no fluxo anterior.';
+    try{if(typeof root.info==='function')root.info('Ação indisponível no canário',message);else if(typeof root.alert==='function')root.alert(message)}catch(_){}
+    return false;
+  }
+  const clubMutationNames=['openDefineClubBookV163','saveClubCurrentBookV163','saveClubCurrentBookV47','saveClubCurrentBookV180','removeCurrentClubBookV163','deleteClubCurrentBookV47','entrelV434SaveCycle','entrelV434ChooseBook','entrelV434SaveChosenBook','entrelV434ConfirmBookChange','entrelV434AdminAdd','entrelV434AdminToggleFinish','entrelV434TogglePresence','entrelV434ToggleMeetingConfirm','entrelV434ManageParticipants','entrelV434RemoveParticipant','entrelV434ConfirmRemoveParticipant','entrelV434ResolveDuplicates','entrelV432AskEndCycle','entrelV432EndCycle','leaveClubMonthV221'];
+  clubMutationNames.forEach(name=>{
+    const original=root[name];
+    if(typeof original!=='function'||original.__cfClubCycleGuard)return;
+    const guarded=function(){if(enabled('cf_club_cycle'))return clubCanaryBlocked();return original.apply(this,arguments)};
+    guarded.__cfClubCycleGuard=true;root[name]=guarded;
+  });
+  const oldFinish=root.finishClubMonthV163;
+  if(typeof oldFinish==='function'&&!oldFinish.__cfClubCycleFinish){
+    const finish=async function(){if(!enabled('cf_club_cycle'))return oldFinish.apply(this,arguments);try{return await requestClubCycleFinish()}catch(error){const message=text(error&&error.message||error);try{if(typeof root.info==='function')root.info('Finalização não enviada',message);else if(typeof root.alert==='function')root.alert(message)}catch(_){}return false}};
+    finish.__cfClubCycleFinish=true;root.finishClubMonthV163=finish;root.finalizeClubGoalV47=finish;
+  }
 })(typeof window !== 'undefined' ? window : globalThis);

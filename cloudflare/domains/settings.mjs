@@ -2,6 +2,8 @@ import {DomainError,own,object,text,body,all,first,reply,result,requireAdmin,sta
 const keys=new Set(['theme','showProfileFrames','readerTheme','readerVoice','readerFont','readerBrightness','readerSpeed','notificationsClub','notificationsAchievements','notificationsReading','notificationsSystem','notificationsChat','notificationsChallenges','notificationsAdmin','notificationOpenMarksRead','publicProfile','readerPrefs']);
 const protectedKey=k=>/claim|reward|recompens|v[0-9]+_(?:paid|approved|applied)|moldura.*(?:loss|lost)/i.test(k);
 const parse=v=>{try{return typeof v==='string'?JSON.parse(v):v}catch(_){return {}}};
+const updatedAt=row=>Date.parse(String(row?.updated_at||row?.atualizado_em||row?.criado_em||''));
+function newestSetting(left,right){if(!left)return right;if(!right)return left;const a=updatedAt(left),b=updatedAt(right);return Number.isFinite(b)&&(!Number.isFinite(a)||b>=a)?right:left;}
 export function handleSettings(request,env,context){
   const {uid,headers}=context,url=new URL(request.url),route=url.pathname.match(/^\/api\/v1\/settings(?:\/(user|global)\/([^/]+))?$/);
   if(!route)return null;
@@ -10,7 +12,7 @@ export function handleSettings(request,env,context){
       const legacy=await all(env.DB,"SELECT * FROM app_configuracoes WHERE usuario_id=? OR usuario_id='global' OR usuario_id LIKE '00000000-0000-0000-0000-000000000%'"+(context.isAdmin?' OR 1=1':''),uid);
       const normalized=await all(env.DB,"SELECT * FROM scoped_settings WHERE scope='global' OR owner_id=?"+(context.isAdmin?' OR 1=1':''),uid);
       const rows=legacy.map(r=>({...r,configuracoes:parse(r.configuracoes),valor:parse(r.valor),ativo:r.ativo!==0}));
-      for(const item of normalized){const owner=item.scope==='global'?(item.legacy_user_id||'global'):item.owner_id;const at=rows.findIndex(r=>String(r.usuario_id)===owner&&r.chave===item.key);const value={id:item.legacy_id||('setting:'+item.scope+':'+item.owner_id+':'+item.key),usuario_id:owner,chave:item.key,valor:parse(item.value),ativo:!!item.active,atualizado_em:item.updated_at,configuracoes:{}};if(at<0)rows.push(value);else rows[at]={...rows[at],...value,configuracoes:rows[at].configuracoes};}
+      for(const item of normalized){const owner=item.scope==='global'?(item.legacy_user_id||'global'):item.owner_id;const at=rows.findIndex(r=>String(r.usuario_id)===owner&&r.chave===item.key);const value={id:item.legacy_id||('setting:'+item.scope+':'+item.owner_id+':'+item.key),usuario_id:owner,chave:item.key,valor:parse(item.value),ativo:!!item.active,atualizado_em:item.updated_at,configuracoes:at<0?{}:rows[at].configuracoes};if(at<0)rows.push(value);else{const selected=newestSetting(rows[at],value);rows[at]={...rows[at],...selected,configuracoes:rows[at].configuracoes};}}
       return reply(headers,{items:rows});
     }
     const scope=route[1],key=text(decodeURIComponent(route[2]||''),240,'Chave',true);
@@ -24,12 +26,12 @@ export function handleSettings(request,env,context){
         return reply(headers,{row:current?{id:current.id,usuario_id:uid,configuracoes:parse(current.configuracoes),atualizado_em:current.atualizado_em}:null});
       }
       const current=await first(env.DB,'SELECT * FROM scoped_settings WHERE scope=? AND owner_id=? AND key=?',scope,owner,key);
-      if(current)return reply(headers,{row:{id:current.legacy_id||('setting:'+scope+':'+owner+':'+key),usuario_id:current.legacy_user_id||owner,chave:key,valor:parse(current.value),ativo:!!current.active,atualizado_em:current.updated_at}});
       const legacy=scope==='global'
         ?await first(env.DB,"SELECT * FROM app_configuracoes WHERE chave=? AND (usuario_id='global' OR usuario_id LIKE '00000000-0000-0000-0000-000000000%') ORDER BY COALESCE(atualizado_em,criado_em,'') DESC,CASE WHEN usuario_id='00000000-0000-0000-0000-000000000000' THEN 0 WHEN usuario_id='00000000-0000-0000-0000-000000000181' THEN 1 WHEN usuario_id='global' THEN 2 ELSE 3 END LIMIT 1",key)
         :await first(env.DB,'SELECT * FROM app_configuracoes WHERE usuario_id=? AND chave=? ORDER BY COALESCE(atualizado_em,criado_em,\'\') DESC LIMIT 1',uid,key);
-      if(!legacy)return reply(headers,{row:null});
-      return reply(headers,{row:{id:legacy.id,usuario_id:legacy.usuario_id,chave:key,valor:parse(legacy.valor),configuracoes:parse(legacy.configuracoes),ativo:legacy.ativo!==0,atualizado_em:legacy.atualizado_em}});
+      const scoped=current?{id:current.legacy_id||('setting:'+scope+':'+owner+':'+key),usuario_id:current.legacy_user_id||owner,chave:key,valor:parse(current.value),ativo:!!current.active,atualizado_em:current.updated_at}:null;
+      const legacyRow=legacy?{id:legacy.id,usuario_id:legacy.usuario_id,chave:key,valor:parse(legacy.valor),configuracoes:parse(legacy.configuracoes),ativo:legacy.ativo!==0,atualizado_em:legacy.atualizado_em}:null;
+      return reply(headers,{row:newestSetting(scoped,legacyRow)||null});
     }
     if(scope==='global')requireAdmin(context);
     if(protectedKey(key))throw new DomainError('Marcadores de recompensa são controlados pelo servidor.',403);

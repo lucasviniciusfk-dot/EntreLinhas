@@ -1,0 +1,57 @@
+import {DomainError,all,body,first,integer,object,reply,result,stamp,text} from './http.mjs';
+
+const CONFIG_KEY='clube_ciclo_flexivel_v434';
+const time=row=>Date.parse(String(row?.updated_at||row?.atualizado_em||''));
+function latest(scoped,legacy){if(!scoped)return legacy;if(!legacy)return scoped;const a=time(scoped),b=time(legacy);return Number.isFinite(a)&&(!Number.isFinite(b)||a>b)?scoped:legacy;}
+export async function activeClubCycle(db){
+  const [scoped,legacy]=await Promise.all([
+    first(db,'SELECT value,updated_at FROM scoped_settings WHERE scope=\'global\' AND owner_id=\'global\' AND key=?',CONFIG_KEY),
+    first(db,"SELECT valor AS value,atualizado_em FROM app_configuracoes WHERE chave=? AND (usuario_id='global' OR usuario_id LIKE '00000000-0000-0000-0000-000000000%') ORDER BY COALESCE(atualizado_em,criado_em,'') DESC LIMIT 1",CONFIG_KEY)
+  ]);
+  return object(latest(scoped,legacy)?.value);
+}
+function isCurrentParticipant(config,userId){return (config.active?.participants||[]).some(p=>String(p?.userId||p?.usuario_id||p?.user_id||'')===userId&&p.active!==false);}
+
+export function handleClubCycle(request,env,context){
+  const {uid,headers}=context,url=new URL(request.url);
+  if(!['/api/v1/club/participants','/api/v1/club/participants/me'].includes(url.pathname))return null;
+  return result(headers,async()=>{
+    if(url.pathname==='/api/v1/club/participants'&&request.method==='GET'){
+      const cycle=text(url.searchParams.get('cycle_id')||'',160,'Identificador do ciclo',true),config=await activeClubCycle(env.DB),active=config.active;
+      if(!active||String(active.id||'')!==cycle)throw new DomainError('O ciclo solicitado não é o ciclo ativo.',409);
+      const rows=await all(env.DB,"SELECT id,livro_id,ciclo_id,usuario_id,usuario_nome,pagina_atual,progresso_pct,finalizado,recompensa_recebida,xp_recebido,criado_em,atualizado_em FROM clube_livro_participantes WHERE livro_id='atual' AND ciclo_id=? ORDER BY atualizado_em DESC,id LIMIT 300",cycle);
+      return reply(headers,{cycle_id:cycle,items:rows,count:rows.length});
+    }
+    if(url.pathname==='/api/v1/club/participants/me'&&request.method==='PUT'){
+      const b=await body(request,8192),cycle=text(b.cycle_id,160,'Identificador do ciclo',true);
+      const target=String(b.user_id||b.usuario_id||uid);if(target!==uid)throw new DomainError('Você só pode gravar seu próprio progresso.',403);
+      const config=await activeClubCycle(env.DB),active=config.active;
+      if(!active||String(active.id||'')!==cycle)throw new DomainError('O ciclo solicitado não é o ciclo ativo.',409);
+      if(String(active.mode||'single')!=='single')throw new DomainError('A sincronização de progresso está disponível neste canário apenas para o ciclo de livro único.',409);
+      const book=await first(env.DB,"SELECT id,paginas_total,ativo,status FROM clube_livro_atual WHERE id='atual' LIMIT 1");
+      if(!book||Number(book.ativo)===0||/encerr|arquiv|inativ/i.test(String(book.status||'')))throw new DomainError('O Livro do Clube ativo não está disponível.',409);
+      const total=Math.max(1,Number(book.paginas_total)||1),page=integer(b.page,0,total,'Página atual'),progress=Math.max(0,Math.min(100,Math.round(page/total*100))),stampNow=stamp();
+      const user=await first(env.DB,'SELECT nome,email FROM usuarios WHERE id=? LIMIT 1',uid),name=String(user?.nome||user?.email?.split('@')[0]||'Membro');
+      let participant=await first(env.DB,"SELECT id,ciclo_id,pagina_atual,progresso_pct,finalizado,recompensa_recebida FROM clube_livro_participantes WHERE livro_id='atual' AND usuario_id=? LIMIT 1",uid),created=false;
+      if(participant&&Number(participant.finalizado)===1||participant&&Number(participant.recompensa_recebida)===1)throw new DomainError('A leitura deste ciclo já foi concluída e não pode ser alterada.',409);
+      if(participant&&String(participant.ciclo_id||'')!==cycle){
+        if(!isCurrentParticipant(config,uid)||!['','legacy_v511'].includes(String(participant.ciclo_id||'')))throw new DomainError('Já existe um registro de outro ciclo para esta conta. A administração precisa reconciliá-lo antes de continuar.',409);
+        const moved=await env.DB.prepare("UPDATE clube_livro_participantes SET ciclo_id=?,pagina_atual=?,progresso_pct=?,usuario_nome=?,atualizado_em=? WHERE id=? AND usuario_id=? AND COALESCE(ciclo_id,'')=? AND COALESCE(finalizado,0)=0 AND COALESCE(recompensa_recebida,0)=0").bind(cycle,page,progress,name,stampNow,participant.id,uid,participant.ciclo_id||'').run();
+        if(Number(moved.meta?.changes)!==1)throw new DomainError('A reconciliação da participação não foi confirmada.',409);
+      }else if(!participant){
+        const id=crypto.randomUUID();
+        const inserted=await env.DB.prepare("INSERT OR IGNORE INTO clube_livro_participantes(id,livro_id,usuario_id,usuario_nome,pagina_atual,progresso_pct,xp_recebido,criado_em,atualizado_em,finalizado,recompensa_recebida,ciclo_id) VALUES(?,'atual',?,?,?,?,0,?,?,0,0,?)").bind(id,uid,name,page,progress,stampNow,stampNow,cycle).run();
+        created=Number(inserted.meta?.changes)===1;
+      }
+      participant=await first(env.DB,"SELECT id,livro_id,ciclo_id,usuario_id,usuario_nome,pagina_atual,progresso_pct,finalizado,recompensa_recebida,xp_recebido,criado_em,atualizado_em FROM clube_livro_participantes WHERE livro_id='atual' AND usuario_id=? LIMIT 1",uid);
+      if(!participant||String(participant.ciclo_id||'')!==cycle)throw new DomainError('A participação pertence a outro ciclo e não foi alterada.',409);
+      if(!created&&(Number(participant.pagina_atual)!==page||String(participant.atualizado_em||'')!==stampNow)){
+        const saved=await env.DB.prepare("UPDATE clube_livro_participantes SET pagina_atual=?,progresso_pct=?,usuario_nome=?,atualizado_em=? WHERE id=? AND usuario_id=? AND ciclo_id=? AND COALESCE(finalizado,0)=0 AND COALESCE(recompensa_recebida,0)=0").bind(page,progress,name,stampNow,participant.id,uid,cycle).run();
+        if(Number(saved.meta?.changes)!==1)throw new DomainError('O progresso não foi confirmado.',409);
+        participant=await first(env.DB,"SELECT id,livro_id,ciclo_id,usuario_id,usuario_nome,pagina_atual,progresso_pct,finalizado,recompensa_recebida,xp_recebido,criado_em,atualizado_em FROM clube_livro_participantes WHERE id=? AND usuario_id=? AND ciclo_id=? LIMIT 1",participant.id,uid,cycle);
+      }
+      return reply(headers,{participant,created,cycle_id:cycle,total_pages:total},created?201:200);
+    }
+    throw new DomainError('Método não permitido.',405);
+  });
+}

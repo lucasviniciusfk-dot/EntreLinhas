@@ -24,6 +24,30 @@ test('club approval is idempotent and recognizes an imported reward already paid
   assert.equal((await r.db.prepare('SELECT xp FROM usuarios WHERE id=?').bind('alice').first()).xp,95);
   assert.equal((await r.db.prepare('SELECT xp FROM usuarios WHERE id=?').bind('bob').first()).xp,70);
 });
+test('club cycle canary scopes participant progress, repairs only listed legacy rows and approves one finish request',async()=>{
+  await r.insert('usuarios',{id:'new',nome:'New Member',email:'new@example.test',estado:'ativo',is_admin:0,xp:70,pontos:20,atualizado_em:'2026-11-01T00:00:00Z'});
+  await r.db.prepare("INSERT INTO clube_livro_atual(id,titulo,paginas_total,xp_recompensa,pontos_recompensa,status,ativo,criado_em,atualizado_em) VALUES('atual','Ciclo teste',200,25,10,'active',1,?,?) ON CONFLICT(id) DO UPDATE SET titulo=excluded.titulo,paginas_total=excluded.paginas_total,xp_recompensa=excluded.xp_recompensa,pontos_recompensa=excluded.pontos_recompensa,status=excluded.status,ativo=1").bind('2026-11-01T00:00:00Z','2026-11-30T00:00:00Z').run();
+  const config={version:4,active:{id:'cycle-live',mode:'single',status:'active',book:{title:'Ciclo teste'},participants:[{userId:'new',userName:'New Member'}]},history:[{id:'cycle-old'}],deletedHistory:[],pendingDeletes:[]};
+  await r.db.prepare("INSERT INTO app_configuracoes(usuario_id,id,chave,valor,ativo,atualizado_em) VALUES('global','club-cycle-live','clube_ciclo_flexivel_v434',?,1,'2026-11-30T00:00:00Z') ON CONFLICT(usuario_id) DO UPDATE SET id=excluded.id,chave=excluded.chave,valor=excluded.valor,ativo=1,atualizado_em=excluded.atualizado_em").bind(JSON.stringify(config)).run();
+  await r.db.prepare("INSERT INTO scoped_settings(scope,owner_id,key,value,legacy_user_id,legacy_id,active,updated_at) VALUES('global','global','clube_ciclo_flexivel_v434',?,'global','club-cycle-live',1,'2026-10-27T00:00:00Z') ON CONFLICT(scope,owner_id,key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").bind(JSON.stringify({active:{id:'cycle-stale',mode:'single',participants:[]},history:[]})).run();
+  assert.equal((await r.api('/api/v1/club/participants?cycle_id=cycle-live',null)).status,401);
+  const stale=await r.api('/api/v1/club/participants/new','new','PUT',{cycle_id:'cycle-live',page:20});assert.equal(stale.status,404);
+  const wrongCycle=await r.api('/api/v1/club/participants/me','new','PUT',{cycle_id:'cycle-stale',page:20});assert.equal(wrongCycle.status,409);
+  const joined=await r.api('/api/v1/club/participants/me','new','PUT',{cycle_id:'cycle-live',page:40});assert.equal(joined.status,201,await joined.clone().text());
+  const joinData=await joined.json();assert.equal(joinData.participant.ciclo_id,'cycle-live');assert.equal(joinData.participant.pagina_atual,40);assert.equal(joinData.participant.progresso_pct,20);
+  const repeated=await r.api('/api/v1/club/participants/me','new','PUT',{cycle_id:'cycle-live',page:45});assert.equal(repeated.status,200);assert.equal((await repeated.json()).created,false);
+  assert.equal((await r.api('/api/v1/club/participants/me','bob','PUT',{cycle_id:'cycle-live',page:50,user_id:'new'})).status,403);
+  assert.equal((await r.api('/api/v1/club/participants/me','new','PUT',{cycle_id:'cycle-live',page:201})).status,400);
+  const list=await r.api('/api/v1/club/participants?cycle_id=cycle-live','new');assert.equal(list.status,200);assert.equal((await list.json()).items.length,1);
+  assert.equal((await r.api('/api/v1/club/finish-request','new','POST',{cycle_id:'cycle-old'})).status,409);
+  const request=await r.api('/api/v1/club/finish-request','new','POST',{cycle_id:'cycle-live'});assert.equal(request.status,201,await request.clone().text());const requestId=(await request.json()).request_id;
+  const queue=await r.api('/api/v1/admin/requests?source=club_finish_cf_v1&status=pending','admin');assert.equal(queue.status,200);assert.deepEqual((await queue.json()).items.map(x=>x.id),[requestId]);
+  const approvals=await Promise.all(Array.from({length:3},()=>r.api('/api/v1/admin/requests/approve-club-finish','admin','POST',{request_id:requestId})));
+  for(const response of approvals)assert.equal(response.status,200,await response.clone().text());
+  assert.equal((await r.db.prepare("SELECT COUNT(*) AS total FROM entrel_reward_claims_v510 WHERE source_type='club_finish' AND source_id=?").bind(requestId).first()).total,1);
+  assert.equal((await r.db.prepare("SELECT xp FROM usuarios WHERE id='new'").first()).xp,95);
+  assert.equal((await r.api('/api/v1/club/participants/me','new','PUT',{cycle_id:'cycle-live',page:60})).status,409);
+});
 test('monthly verified progress recognizes JSON booleans from approved club requests',async()=>{
   const month=new Date().toISOString().slice(0,7);
   const response=await r.api('/api/v1/progress/monthly?period='+month,'alice');

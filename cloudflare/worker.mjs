@@ -4,6 +4,7 @@ import {handleAchievements} from "./domains/achievements.mjs";
 import {handleSnapshot} from "./domains/snapshots.mjs";
 import {handleChat} from "./domains/chat.mjs";
 import {handleChallenges} from "./domains/challenges.mjs";
+import {activeClubCycle,handleClubCycle} from "./domains/club-cycle.mjs";
 /* Snapshot revisado do Worker entrelinhas-api-staging.
  * Patch: erros de consulta D1 durante a resolução do perfil retornam 503 controlado.
  * Deploy deve preservar os bindings e settings atuais.
@@ -101,6 +102,7 @@ btn.addEventListener("click",async()=>{
  const snapshotResponse=await handleSnapshot(request,env,{uid,headers});if(snapshotResponse)return snapshotResponse;
  const chatResponse=await handleChat(request,env,{uid,headers,isAdmin});if(chatResponse)return chatResponse;
  const challengesResponse=await handleChallenges(request,env,{uid,headers,isAdmin});if(challengesResponse)return challengesResponse;
+ const clubCycleResponse=await handleClubCycle(request,env,{uid,headers,isAdmin});if(clubCycleResponse)return clubCycleResponse;
 
  // Mural do Clube: membros leem e reagem; somente admins publicam e moderam.
  const muralRoute=url.pathname.match(/^\/api\/v1\/club\/mural(?:\/([^/]+)(?:\/reaction)?)?$/);
@@ -406,11 +408,11 @@ btn.addEventListener("click",async()=>{
   if(url.pathname==="/api/v1/admin/requests"&&request.method==="GET"){
    if(!isAdmin)return json({ok:false,error:"Acesso administrativo não confirmado."},403,headers);
    const limit=clampInt(url.searchParams.get("limit"),100,1,200),status=String(url.searchParams.get("status")||"pending").toLowerCase();
-   const source=String(url.searchParams.get("source")||"");if(source&&source!=="personal_finish_cf_v1")return json({ok:false,error:"Filtro de origem inválido."},400,headers);
+    const source=String(url.searchParams.get("source")||"");if(source&&!['personal_finish_cf_v1','club_finish_cf_v1'].includes(source))return json({ok:false,error:"Filtro de origem inválido."},400,headers);
    const allowed=["pending","processing","pendente","processando","approved","approved_all","rejected"];
    if(!allowed.includes(status))return json({ok:false,error:"Filtro de status inválido."},400,headers);
    const where=status==="approved_all"?"lower(COALESCE(status,'')) IN ('approved','aprovado','aprovada')":status==="rejected"?"lower(COALESCE(status,'')) IN ('rejected','recusado','recusada')":"lower(COALESCE(status,''))=?";
-   const sourceWhere=source==="personal_finish_cf_v1"?" AND origem='personal_finish_cf_v1' AND lower(COALESCE(tipo,'')) LIKE '%finish%'":"";
+    const sourceWhere=source==="personal_finish_cf_v1"?" AND origem='personal_finish_cf_v1' AND lower(COALESCE(tipo,'')) LIKE '%finish%'":source==="club_finish_cf_v1"?" AND COALESCE(json_extract(dados,'$.request_kind'),'')='club_finish' AND lower(COALESCE(tipo,'')) LIKE '%finish%'":"";
    const q=await env.DB.prepare("SELECT id,usuario_id,usuario_nome,tipo,livro_id,livro_titulo,paginas,status,origem,livro,resenha,prova,comprovante,dados,xp,pontos,created_at,criado_em,updated_at,atualizado_em FROM solicitacoes_validacao WHERE "+where+sourceWhere+" ORDER BY COALESCE(created_at,criado_em) DESC LIMIT ?").bind(...(status==="approved_all"||status==="rejected"?[limit]:[status,limit])).all();
    return json({ok:true,items:q.results||[],count:(q.results||[]).length},200,headers);
   }
@@ -511,13 +513,15 @@ btn.addEventListener("click",async()=>{
   }
   if(url.pathname==="/api/v1/club/finish-request"&&request.method==="POST"){
    const b=await readBody(request),cycle=validText(b.cycle_id,160,"Identificador do ciclo",true);
+   const config=await activeClubCycle(env.DB),active=config.active;
+   if(!active||String(active.id||"")!==cycle||String(active.mode||"single")!=="single")return json({ok:false,error:"A finalização só pode ser solicitada para o ciclo ativo de livro único."},409,headers);
    const participant=await env.DB.prepare("SELECT id,recompensa_recebida FROM clube_livro_participantes WHERE usuario_id=? AND ciclo_id=? ORDER BY atualizado_em DESC LIMIT 1").bind(uid,cycle).first();
    if(!participant)return json({ok:false,error:"Sua participação neste ciclo não foi localizada."},404,headers);
    if(Number(participant.recompensa_recebida)===1)return json({ok:true,already_rewarded:true,participant_id:participant.id,cycle_id:cycle},200,headers);
    const existing=await env.DB.prepare("SELECT id FROM solicitacoes_validacao WHERE usuario_id=? AND lower(COALESCE(status,'pending')) IN ('pending','processing','pendente','processando') AND (lower(COALESCE(origem,'')) LIKE '%livro do clube%' OR COALESCE(json_extract(dados,'$.request_kind'),'')='club_finish' OR COALESCE(json_extract(dados,'$.tipo_validacao'),'')='club_finish') AND COALESCE(json_extract(dados,'$.cycle_id'),'')=? ORDER BY created_at DESC LIMIT 1").bind(uid,cycle).first();
    if(existing)return json({ok:true,already_pending:true,request_id:existing.id,participant_id:participant.id,cycle_id:cycle},200,headers);
-   const book=await env.DB.prepare("SELECT titulo,autor,paginas_total,xp_recompensa,pontos_recompensa FROM clube_livro_atual WHERE id='atual' LIMIT 1").first();
-   if(!book)return json({ok:false,error:"Livro do Clube atual não encontrado."},404,headers);
+   const book=await env.DB.prepare("SELECT titulo,autor,paginas_total,xp_recompensa,pontos_recompensa,ativo,status FROM clube_livro_atual WHERE id='atual' LIMIT 1").first();
+   if(!book||Number(book.ativo)===0||/encerr|arquiv|inativ/i.test(String(book.status||"")))return json({ok:false,error:"Livro do Clube atual não está ativo."},409,headers);
    const user=await env.DB.prepare("SELECT nome,email FROM usuarios WHERE id=? LIMIT 1").bind(uid).first(),name=String(user&&user.nome||user&&user.email&&user.email.split("@")[0]||"Membro"),id=crypto.randomUUID(),stamp=new Date().toISOString(),pages=Math.max(0,Number(book.paginas_total)||0),xp=Math.max(0,Number(book.xp_recompensa==null?25:book.xp_recompensa)||0),points=Math.max(0,Number(book.pontos_recompensa==null?10:book.pontos_recompensa)||0);
    await env.DB.prepare("INSERT INTO solicitacoes_validacao(id,usuario_id,usuario_nome,tipo,status,origem,livro,paginas,resenha,xp,pontos,dados,created_at,updated_at,criado_em,atualizado_em) VALUES(?,?,?,'finish','pending','Finalização do Livro do Clube',?,?,?, ?,?,?, ?,?,?,?)").bind(id,uid,name,String(book.titulo||"Livro do Clube"),pages,"Finalização do Livro do Clube enviada para aprovação.",xp,points,JSON.stringify({request_kind:"club_finish",tipo_validacao:"club_finish",participant_id:participant.id,clube_participante_id:participant.id,cycle_id:cycle,club_book_id:"atual",club_book_title:String(book.titulo||"Livro do Clube"),club_book_author:String(book.autor||""),v511:true}),stamp,stamp,stamp,stamp).run();
    return json({ok:true,request_id:id,participant_id:participant.id,cycle_id:cycle,status:"pending"},201,headers);
