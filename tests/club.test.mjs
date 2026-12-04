@@ -48,6 +48,29 @@ test('club cycle canary scopes participant progress, repairs only listed legacy 
   assert.equal((await r.db.prepare("SELECT xp FROM usuarios WHERE id='new'").first()).xp,95);
   assert.equal((await r.api('/api/v1/club/participants/me','new','PUT',{cycle_id:'cycle-live',page:60})).status,409);
 });
+test('admin club finish is restricted to the active single-book cycle and never pays twice',async()=>{
+  await r.insert('usuarios',{id:'cycleAdminTest',nome:'Cycle Admin Test',email:'cycleadmin@example.test',estado:'ativo',is_admin:0,xp:10,pontos:4,atualizado_em:'2026-11-01T00:00:00Z'});
+  await r.db.prepare("INSERT INTO clube_livro_atual(id,titulo,paginas_total,xp_recompensa,pontos_recompensa,status,ativo,criado_em,atualizado_em) VALUES('atual','Livro ativo',200,25,10,'active',1,?,?) ON CONFLICT(id) DO UPDATE SET titulo=excluded.titulo,paginas_total=excluded.paginas_total,xp_recompensa=excluded.xp_recompensa,pontos_recompensa=excluded.pontos_recompensa,status=excluded.status,ativo=1").bind('2026-11-01T00:00:00Z','2026-11-30T00:00:00Z').run();
+  await r.insert('clube_livro_participantes',{id:'participant-cycleAdminTest',livro_id:'atual',usuario_id:'cycleAdminTest',usuario_nome:'Cycle Admin Test',pagina_atual:180,progresso_pct:90,finalizado:0,recompensa_recebida:0,ciclo_id:'cycle-live'});
+  const config={version:4,active:{id:'cycle-live',mode:'single',status:'active',book:{title:'Livro ativo',pages:200},participants:[{userId:'cycleAdminTest'}]},history:[]};
+  await r.db.prepare("INSERT INTO app_configuracoes(usuario_id,id,chave,valor,ativo,atualizado_em) VALUES('global','club-cycle-live','clube_ciclo_flexivel_v434',?,1,'2026-11-30T00:00:00Z') ON CONFLICT(usuario_id) DO UPDATE SET id=excluded.id,chave=excluded.chave,valor=excluded.valor,ativo=1,atualizado_em=excluded.atualizado_em").bind(JSON.stringify(config)).run();
+  assert.equal((await r.api('/api/v1/admin/club/finish-participant','admin','POST',{ref:'cycleAdminTest',cycle_id:'cycle-old'})).status,409);
+  assert.equal((await r.api('/api/v1/admin/club/finish-participant','admin','POST',{ref:'cycleAdminTest'})).status,400);
+  assert.equal((await r.api('/api/v1/admin/club/finish-participant','bob','POST',{ref:'cycleAdminTest',cycle_id:'cycle-live'})).status,403);
+  const finishes=await Promise.all(Array.from({length:4},()=>r.api('/api/v1/admin/club/finish-participant','admin','POST',{ref:'cycleAdminTest',cycle_id:'cycle-live',action:'finish'})));
+  for(const response of finishes)assert.equal(response.status,200,await response.clone().text());
+  const finishResults=await Promise.all(finishes.map(response=>response.json()));assert.equal(finishResults.filter(result=>result.applied).length,1);
+  assert.deepEqual(await r.db.prepare("SELECT xp,pontos FROM usuarios WHERE id='cycleAdminTest'").first(),{xp:35,pontos:14});
+  const undone=await r.api('/api/v1/admin/club/finish-participant','admin','POST',{ref:'participant-cycleAdminTest',cycle_id:'cycle-live',action:'undo'});
+  assert.equal(undone.status,200,await undone.clone().text());assert.equal((await undone.json()).undone,true);
+  const refinished=await r.api('/api/v1/admin/club/finish-participant','admin','POST',{ref:'cycleAdminTest',cycle_id:'cycle-live',action:'finish'});
+  assert.equal(refinished.status,200,await refinished.clone().text());assert.equal((await refinished.json()).already_rewarded,true);
+  assert.deepEqual(await r.db.prepare("SELECT xp,pontos FROM usuarios WHERE id='cycleAdminTest'").first(),{xp:35,pontos:14});
+  const free={...config,active:{...config.active,mode:'free'}};
+  await r.db.prepare("UPDATE app_configuracoes SET valor=?,atualizado_em='2026-12-01T00:00:00Z' WHERE usuario_id='global'").bind(JSON.stringify(free)).run();
+  assert.equal((await r.api('/api/v1/admin/club/finish-participant','admin','POST',{ref:'cycleAdminTest',cycle_id:'cycle-live',action:'finish'})).status,409);
+});
+
 test('monthly verified progress recognizes JSON booleans from approved club requests',async()=>{
   const month=new Date().toISOString().slice(0,7);
   const response=await r.api('/api/v1/progress/monthly?period='+month,'alice');

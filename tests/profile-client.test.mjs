@@ -41,6 +41,15 @@ test('club gallery canary fetches private photo bytes with the authenticated Wor
   assert.equal(result.albums.length,1);assert.equal(result.photos.length,1);assert.match(result.photos[0].url,/^blob:/);assert.equal(result.photos[0].foto_url,result.photos[0].url);
   assert.equal(calls.length,3);assert.ok(calls.every(call=>call.init.headers.get('Authorization')==='Bearer private-test-token'));
 });
+test('club admin finish canary uses the active D1 cycle endpoint and refreshes its manager',async()=>{
+  const c=context(),calls=[];c.location.search='?cf_club_cycle=1&cf_admin=1';c.supabaseClient={auth:auth()};let legacyCalls=0,managerRefreshes=0;
+  c.prettyInfo=()=>{};c.render=()=>{};c.entrelV434AdminToggleFinish=()=>{legacyCalls++};c.entrelV434ManageParticipants=async()=>{managerRefreshes++};
+  c.fetch=async(url,init)=>{calls.push({url,init});if(url.endsWith('/api/v1/settings/global/clube_ciclo_flexivel_v434'))return Response.json({ok:true,row:{valor:{active:{id:'cycle-live',mode:'single'}}}});if(url.includes('/api/v1/club/participants?'))return Response.json({ok:true,items:[{id:'participant-alice',usuario_id:'alice',ciclo_id:'cycle-live',finalizado:0}]});if(url.endsWith('/api/v1/admin/club/finish-participant'))return Response.json({ok:true,applied:true,xp_added:25,points_added:10});throw new Error('Unexpected request '+url)};
+  vm.runInContext(readFileSync(new URL('../cloudflare/entrelinhas-data-canaries.js',import.meta.url),'utf8'),c);
+  assert.equal(await c.entrelV434AdminToggleFinish('alice'),true);assert.equal(legacyCalls,0);assert.equal(managerRefreshes,1);assert.equal(calls.length,3);
+  assert.ok(calls.every(call=>call.init.headers.get('Authorization')==='Bearer private-test-token'));
+  assert.equal(calls[2].init.method,'POST');assert.deepEqual(JSON.parse(calls[2].init.body),{ref:'alice',cycle_id:'cycle-live',action:'finish'});
+});
 test('Cloudflare profile has one writer and never falls back after an ambiguous write',async()=>{
   const c=context(),calls=[];
   const facade=c.EntreLinhasProfileData.create({enabled:true,client:{auth:auth(),from(){throw new Error('Unexpected Supabase write')}},api:{

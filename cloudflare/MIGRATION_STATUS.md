@@ -239,9 +239,17 @@ A PR #4 permanece draft. O cutover depende da comparação byte a byte dos 1.089
 - A versão 27 ainda precisa do teste Google autenticado manual. O resultado relatado anteriormente para a versão 25 não valida esta versão nem substitui um relatório capturado. Produção continua inalterada e a PR #4 permanece draft.
 - A página `cloudflare-validation.html` foi ampliada para consultar, depois do login, o livro atual, o ciclo ativo de livro único e os participantes no D1, conferindo título e páginas. Essa checagem do Clube é somente leitura; o relatório JSON da página é a evidência manual esperada para o preview atualizado.
 
+## Continuação local — conclusão administrativa do ciclo do Clube
+
+- A ação administrativa de concluir/desfazer conclusão agora usa `POST /api/v1/admin/club/finish-participant` no canário, limitada ao ciclo ativo de livro único e a uma participação D1 daquele ciclo.
+- A operação recebe uma ação explícita (`finish` ou `undo`), para reenvios não alternarem o estado acidentalmente. A recompensa mantém claim idempotente; desfazer conclusão não retira XP/Estrelinhas já concedidos.
+- O painel administrativo de participantes pode ser aberto no canário para essa ação. Edição de livro/ciclo, ciclo livre, presença, correção/remoção de participantes e encerramento/histórico continuam bloqueados.
+- Validação local: `npm test` **55/55**, `npm run check` compilou **264 scripts/módulos** e `git diff --check` passou. Ainda não foi publicado em staging neste registro.
+- A mudança está apenas no branch da PR e será publicada somente no Worker de staging; o fluxo normal permanece no Supabase e produção não foi alterada.
+
 ### Próximos bloqueios antes do cutover
 
-- Migrar e validar os controles administrativos do ciclo (edição do livro, ciclo livre, presenças, correções/remoções de participantes e encerramento/histórico), além dos fluxos restantes nos outros domínios.
+- Migrar e validar os controles ainda pendentes do ciclo (edição do livro/ciclo, ciclo livre, presenças, correções/remoções de participantes e encerramento/histórico), além dos fluxos restantes nos outros domínios.
 - Comparar os bytes dos 1.089 objetos R2 com uma origem ou backup verificável; a tabela `storage.objects` do projeto Supabase continua sem linhas, então a igualdade integral ainda não foi provada.
 - Reexecutar a página de validação com sessão Google na versão atualizada e guardar o resultado/exportação verificável.
 - Manter PR #4 como draft e Supabase Auth como autenticação até a paridade de dados e domínio ser comprovada. Não houve cutover de produção.

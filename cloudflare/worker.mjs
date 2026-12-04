@@ -667,23 +667,25 @@ btn.addEventListener("click",async()=>{
   // Conclusão administrativa do Clube v507/v511, com claim idempotente e sem remover recompensas já pagas.
   if(url.pathname==="/api/v1/admin/club/finish-participant"&&request.method==="POST"){
    if(!isAdmin)return json({ok:false,error:"Acesso administrativo não confirmado."},403,headers);
-   const b=await readBody(request),ref=validText(b.ref||b.participant_id,128,"Participante",true),cycle=validText(b.cycle_id||"",160,"Ciclo"),target=validText(b.user_id||"",128,"Usuário");
-   let part=null;
-   if(cycle)part=await env.DB.prepare("SELECT * FROM clube_livro_participantes WHERE id=? AND ciclo_id=? LIMIT 1").bind(ref,cycle).first();
-   if(!part&&cycle)part=await env.DB.prepare("SELECT * FROM clube_livro_participantes WHERE usuario_id=? AND ciclo_id=? ORDER BY atualizado_em DESC LIMIT 1").bind(ref,cycle).first();
-   if(!part&&!cycle)part=await env.DB.prepare("SELECT * FROM clube_livro_participantes WHERE id=? LIMIT 1").bind(ref).first();
-   if(!part&&!cycle)part=await env.DB.prepare("SELECT * FROM clube_livro_participantes WHERE usuario_id=? ORDER BY atualizado_em DESC LIMIT 1").bind(ref).first();
-   if(!part&&target)part=await env.DB.prepare("SELECT * FROM clube_livro_participantes WHERE id=? AND usuario_id=? LIMIT 1").bind(ref,target).first();
-   if(!part)return json({ok:false,reason:"participant_not_found",message:"Participação deste ciclo não encontrada."},200,headers);
-   const participantId=String(part.id),userId=String(part.usuario_id),cycleId=String(part.ciclo_id||cycle||participantId);
-   if(Number(part.finalizado)===1||part.finalizado===true){
+   const b=await readBody(request),ref=validText(b.ref||b.participant_id||b.user_id,128,"Participante",true),cycle=validText(b.cycle_id,160,"Ciclo",true),config=await activeClubCycle(env.DB),active=config.active;
+   if(!active||String(active.id||"")!==cycle||/closed|encerr|inativ|arquiv/i.test(String(active.status||"")))return json({ok:false,error:"A ação só pode ser feita no ciclo ativo informado."},409,headers);
+   if(String(active.mode||"single")!=="single")return json({ok:false,error:"A conclusão administrativa ainda cobre apenas ciclos de livro único."},409,headers);
+   const action=String(b.action||"finish").toLowerCase();
+   if(!["finish","undo"].includes(action))return json({ok:false,error:"Ação de conclusão inválida."},400,headers);
+   let part=await env.DB.prepare("SELECT * FROM clube_livro_participantes WHERE livro_id='atual' AND ciclo_id=? AND id=? LIMIT 1").bind(cycle,ref).first();
+   if(!part)part=await env.DB.prepare("SELECT * FROM clube_livro_participantes WHERE livro_id='atual' AND ciclo_id=? AND usuario_id=? ORDER BY atualizado_em DESC LIMIT 1").bind(cycle,ref).first();
+   if(!part)return json({ok:false,error:"Participação deste ciclo não encontrada."},404,headers);
+   const participantId=String(part.id),userId=String(part.usuario_id),cycleId=cycle;
+   if(action==="undo"&&(Number(part.finalizado)===1||part.finalizado===true)){
     const stamp=new Date().toISOString();
-    await env.DB.prepare("UPDATE clube_livro_participantes SET finalizado=0,progresso_pct=MIN(99,COALESCE(progresso_pct,99)),pagina_atual=MAX(0,COALESCE(pagina_atual,0)-1),atualizado_em=? WHERE id=? AND usuario_id=?").bind(stamp,participantId,userId).run();
+    await env.DB.prepare("UPDATE clube_livro_participantes SET finalizado=0,progresso_pct=MIN(99,COALESCE(progresso_pct,99)),pagina_atual=MAX(0,COALESCE(pagina_atual,0)-1),atualizado_em=? WHERE id=? AND usuario_id=? AND ciclo_id=? AND COALESCE(finalizado,0)=1").bind(stamp,participantId,userId,cycleId).run();
     const bal=await env.DB.prepare("SELECT xp,pontos FROM usuarios WHERE id=? LIMIT 1").bind(userId).first();
     return json({ok:true,undone:true,already_rewarded:true,participant_id:participantId,user_id:userId,cycle_id:cycleId,xp_added:0,points_added:0,xp:Number(bal&&bal.xp)||0,points:Number(bal&&bal.pontos)||0},200,headers);
    }
-   const book=await env.DB.prepare("SELECT titulo,autor,paginas_total,xp_recompensa,pontos_recompensa FROM clube_livro_atual WHERE id='atual' LIMIT 1").first();
-   if(!book)return json({ok:false,reason:"book_not_found",message:"Livro do Clube atual não encontrado."},200,headers);
+   if(action==="undo")return json({ok:true,undone:false,already_undone:true,participant_id:participantId,user_id:userId,cycle_id:cycleId,xp_added:0,points_added:0},200,headers);
+   if(Number(part.finalizado)===1||part.finalizado===true)return json({ok:true,applied:false,already_finished:true,already_rewarded:Number(part.recompensa_recebida)===1||part.recompensa_recebida===true,participant_id:participantId,user_id:userId,cycle_id:cycleId,xp_added:0,points_added:0},200,headers);
+   const book=await env.DB.prepare("SELECT titulo,autor,paginas_total,xp_recompensa,pontos_recompensa,ativo,status FROM clube_livro_atual WHERE id='atual' LIMIT 1").first();
+   if(!book||Number(book.ativo)===0||/encerr|arquiv|inativ/i.test(String(book.status||"")))return json({ok:false,error:"O Livro do Clube ativo não está disponível."},409,headers);
    const user=await env.DB.prepare("SELECT xp,pontos FROM usuarios WHERE id=? LIMIT 1").bind(userId).first();
    if(!user)return json({ok:false,error:"Usuária não encontrada."},404,headers);
    const claimKey="clubfinish:"+cycleId+":"+userId,stamp=new Date().toISOString(),xp=Math.max(0,Number(book.xp_recompensa==null?25:book.xp_recompensa)||0),points=Math.max(0,Number(book.pontos_recompensa==null?10:book.pontos_recompensa)||0),pages=Math.max(0,Number(book.paginas_total)||0);
