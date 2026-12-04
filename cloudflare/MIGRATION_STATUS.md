@@ -312,7 +312,17 @@ A PR #4 permanece draft. O cutover depende da comparação byte a byte dos 1.089
 
 ### Próximos bloqueios antes do cutover
 
-- Migrar e validar os controles ainda pendentes do ciclo (edição do livro/ciclo, ciclo livre, confirmação de outras reuniões, reconciliação de duplicidades e encerramento/histórico), além dos fluxos restantes nos outros domínios.
+- Migrar e validar os controles ainda pendentes do ciclo (edição do livro e demais dados do ciclo, ciclo livre, confirmação de outras reuniões, reconciliação de duplicidades e encerramento/histórico), além dos fluxos restantes nos outros domínios.
 - Comparar os bytes dos 1.089 objetos R2 com uma origem ou backup verificável; a tabela `storage.objects` do projeto Supabase continua sem linhas, então a igualdade integral ainda não foi provada.
 - Reexecutar a página de validação com sessão Google na versão atualizada e guardar o resultado/exportação verificável.
 - Manter PR #4 como draft e Supabase Auth como autenticação até a paridade de dados e domínio ser comprovada. Não houve cutover de produção.
+
+## Continuação — edição administrativa do encontro ativo em staging
+
+- O commit `63632810bc35d67996cc8038a334ce96fe0ee045` adiciona `PATCH /api/v1/admin/club/cycle/meeting`, disponível somente para administradores e para o ciclo ativo de livro único. A lista de campos inclui nome, tema, data, horários, local, descrição, traje, itens e prazo de confirmação; datas e horários são validados e prazo posterior ao encontro é recusado.
+- A gravação atualiza somente `active.meeting` no registro canônico mais recente entre `scoped_settings` e `app_configuracoes`, usando comparação de valor e timestamp. Preserva participantes, confirmações, presença, histórico, extensões do objeto e o espelho antigo; capa e álbum não podem ser trocados por esta ação.
+- Com `cf_club_cycle=1`, o formulário encaminha apenas alterações de encontro quando livro, ciclo e recompensa não mudaram. Mudanças de livro/ciclo, arquivos e troca de álbum são recusadas nessa ação; a rota também exige `cf_admin=1` no canário e valida o papel no Worker.
+- Suíte local: **72/72** em execução serial; testes focados: **18/18**; `npm run check` analisou 264 scripts e módulos; `git diff --check` passou. GitHub Actions runs `47397235828` (push) e `47397247625` (pull request) passaram; os dois previews Netlify foram publicados.
+- O Worker `entrelinhas-api-staging` recebeu a versão 34 (`d032e2e7-0e82-4422-86d4-447ab3129d3c`), deployment `221f990d-6b58-4b55-ad12-d7d889d46cf5`, em `2026-12-04T18:31:42Z`, com 100% do tráfego de staging. A v33 (`c8a3dea9-fb0c-4f8c-8e57-5e78f9e8895f`) está disponível para rollback. Os 12 módulos, bindings D1/R2/Supabase Auth, compatibilidade `2026-11-09` e observabilidade foram preservados; o SHA-256 de `domains/club-cycle.mjs` confere com o commit (`ef1dfd5adbc09ad78a62076f34db08bb992b5d0d7e6a3686d31ce56be2674e74`).
+- Smoke da v34: `/health` **200** com D1/R2/Auth prontos; a rota administrativa sem sessão retornou **401**. A tabela temporária de transporte foi removida. Deploy e smoke não alteraram schema nem linhas de negócio em D1/R2.
+- Nenhuma edição autenticada real do encontro foi executada nesta publicação. A autenticação Google da versão corrente continua pendente; PR #4 permanece draft e produção/Supabase Auth permanecem inalterados.
