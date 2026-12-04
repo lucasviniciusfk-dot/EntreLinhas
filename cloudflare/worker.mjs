@@ -593,6 +593,28 @@ btn.addEventListener("click",async()=>{
    return json({ok:true,status:"approved",book_id:book.id,user_id:userId,xp:Number(balances&&balances.xp)||0,points:Number(balances&&balances.pontos)||0,claim_key:claim},200,headers);
   }
 
+  // Notificações: somente admins podem publicar; o canário grava apenas in-app, sem push.
+  if(request.method==="POST"&&url.pathname==="/api/v1/admin/notifications"){
+   if(!isAdmin)return json({ok:false,error:"Acesso administrativo não confirmado."},403,headers);
+   const b=await readBody(request),notificationId=validText(b.id,128,"ID da notificação",true),target=validText(b.target_id,128,"Destinatário",true),title=validText(b.title,160,"Título",true),message=validText(b.message,3000,"Mensagem",true),type=validText(b.type||"clube",32,"Categoria",true),destination=validText(b.destination||"",24,"Destino"),testOnly=b.test_only===true;
+   const categories=new Set(["clube","chat","desafio","leitura","conquista","administracao","sistema"]),destinations=new Set(["","home","books","club","photos","chat","ranking","medals","profile","settings","admin"]);
+   if(!categories.has(type))return json({ok:false,error:"Categoria de notificação inválida."},400,headers);
+   if(!destinations.has(destination))return json({ok:false,error:"Destino da notificação inválido."},400,headers);
+   if(target!=="all"&&!/^[A-Za-z0-9._:@-]+$/.test(target))return json({ok:false,error:"Destinatário inválido."},400,headers);
+   if(testOnly&&target!==uid)return json({ok:false,error:"A notificação de teste só pode ser enviada para sua própria conta."},400,headers);
+   if(target!=="all"){
+    const recipient=await env.DB.prepare("SELECT id FROM usuarios WHERE id=? AND COALESCE(banido,0)=0 AND COALESCE(banned,0)=0 AND COALESCE(apagado,0)=0 AND COALESCE(conta_removida,0)=0 AND COALESCE(estado,'ativo') NOT IN ('banido','removido') LIMIT 1").bind(target).first();
+    if(!recipient)return json({ok:false,error:"O destinatário não foi encontrado ou não está ativo."},404,headers);
+   }
+   const stamp=new Date().toISOString(),audience=testOnly?"self":(target==="all"?"all":"member"),origin="admin_v369|dest:"+(destination||"none")+"|author:"+uid+"|audience:"+audience,data=JSON.stringify({destination:destination||"",testOnly,adminUserId:uid});
+   const inserted=await env.DB.prepare("INSERT OR IGNORE INTO app_notificacoes(id,usuario_id,target_id,titulo,mensagem,tipo,lida,lida_por,ocultada_por,origem,dados,criada_em,atualizado_em) VALUES(?,?,?,?,?,?,0,'[]','[]',?,?,?,?)").bind(notificationId,target,target,title,message,type,origin,data,stamp,stamp).run();
+   const saved=await env.DB.prepare("SELECT usuario_id,target_id,titulo,mensagem,tipo,origem,dados FROM app_notificacoes WHERE id=? LIMIT 1").bind(notificationId).first();
+   if(!saved)return json({ok:false,error:"A notificação não foi confirmada no banco."},503,headers);
+   let savedData={};try{savedData=JSON.parse(saved.dados||"{}");}catch(_){}
+   if(String(saved.usuario_id)!==target||String(saved.target_id)!==target||saved.titulo!==title||saved.mensagem!==message||saved.tipo!==type||saved.origem!==origin||savedData.adminUserId!==uid)return json({ok:false,error:"O ID da notificação já está associado a outro conteúdo."},409,headers);
+   return json({ok:true,id:notificationId,target_id:target,already_set:Number(inserted.meta&&inserted.meta.changes)===0,delivery:"in_app_only"},200,headers);
+  }
+
   // Notificações: leitura e estado individual; nenhuma escrita dispara push.
   if(request.method==="GET"&&url.pathname==="/api/v1/notifications"){
    const limit=clampInt(url.searchParams.get("limit"),50,1,100);

@@ -58827,18 +58827,27 @@ body.ent-theme-escuro #app .seq-medal-list .seq-medal-meta{
     };
 
     try{
-      var c=sb();
-      if(!c||!navigator.onLine){
-        if(target!=='all'&&str(target)!==uid()){
-          throw new Error('Conecte-se à internet para enviar a outro membro.');
-        }
-        localNotification(payload);
+      var cloudflareMode=new URLSearchParams(location.search).get('cf_notifications')==='1';
+      if(cloudflareMode){
+        if(new URLSearchParams(location.search).get('cf_admin')!=='1')throw new Error('Ative cf_admin=1 para usar o compositor administrativo no canário Cloudflare.');
+        if(!window.EntreLinhasCloudflareApi)throw new Error('Cliente Cloudflare indisponível.');
+        var sent=await window.EntreLinhasCloudflareApi.create().sendAdminNotification({id:id,target_id:str(target),title:title,message:message,type:category,destination:destination,test_only:!!testOnly});
+        if(!sent||!sent.ok)throw new Error('A notificação não foi confirmada no Cloudflare.');
+        if(target==='all'||str(target)===uid())localNotification(Object.assign({},payload,{_online:true}));
       }else{
-        var result=await c.from('app_notificacoes').insert(payload);
-        if(result.error)throw result.error;
+        var c=sb();
+        if(!c||!navigator.onLine){
+          if(target!=='all'&&str(target)!==uid()){
+            throw new Error('Conecte-se à internet para enviar a outro membro.');
+          }
+          localNotification(payload);
+        }else{
+          var result=await c.from('app_notificacoes').insert(payload);
+          if(result.error)throw result.error;
 
-        if(target==='all'||str(target)===uid()){
-          localNotification(Object.assign({},payload,{_online:true}));
+          if(target==='all'||str(target)===uid()){
+            localNotification(Object.assign({},payload,{_online:true}));
+          }
         }
       }
 
@@ -58858,8 +58867,8 @@ body.ent-theme-escuro #app .seq-medal-list .seq-medal-meta{
       info(
         'Notificação enviada',
         testOnly
-          ? 'O aviso de teste foi enviado somente para sua conta.'
-          : 'A notificação foi publicada para '+targetName()+'.'
+          ? (cloudflareMode?'O aviso de teste foi registrado somente na sua área de notificações.':'O aviso de teste foi enviado somente para sua conta.')
+          : (cloudflareMode?'A notificação foi registrada na área de notificações de '+targetName()+'. O envio por push não está ativo no canário.':'A notificação foi publicada para '+targetName()+'.')
       );
       return true;
     }catch(e){
@@ -75968,6 +75977,7 @@ albumLockedV425.__v483=true;
 })();
 </script>
 <script src="./cloudflare/entrelinhas-data-canaries.js"></script>
+<!-- /* CF_ADMIN_NOTIFICATION_COMPOSER_V2 */ -->
 </body>
 </html>
 

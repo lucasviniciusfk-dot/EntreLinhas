@@ -118,6 +118,7 @@
         if (!['read','hide'].includes(action)) throw new TypeError('Ação inválida.');
         return send('/api/v1/notifications/' + id(key) + '/' + action, 'POST', {});
       },
+      sendAdminNotification: payload => send('/api/v1/admin/notifications', 'POST', payload),
       uploadFile: (file, category) => { const f = new FormData(); f.append('file', file); f.append('tipo', category); return request('/api/v1/files/upload', {method:'POST', body:f}); },
       getFile: key => request('/api/v1/files/' + id(key), {method:'GET'}, true),
       deleteFile: key => send('/api/v1/files/' + id(key), 'DELETE')
