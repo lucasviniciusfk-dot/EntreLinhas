@@ -19,6 +19,7 @@
   const clubFinishBusy = new Set();
   const clubPresenceBusy = new Set();
   const clubRemoveBusy = new Set();
+  const clubAddBusy = new Set();
   async function fileUrl(value) {
     const match = text(value).match(/^cf-asset:(.+)$/);
     if (!match) return text(value);
@@ -256,6 +257,19 @@
       localSave();render();info('Participação removida',result.already_removed?'A participação já estava fora do ciclo.':'A participação saiu do ciclo; o histórico e as recompensas foram preservados.');return true;
     }finally{clubRemoveBusy.delete(key)}
   }
+  async function addClubParticipant(ref){
+    if(!enabled('cf_admin'))throw new Error('Ative cf_admin para adicionar um participante pelo Cloudflare.');
+    const key=text(ref);if(!key)throw new Error('Selecione um membro para adicionar.');if(clubAddBusy.has(key))return false;clubAddBusy.add(key);
+    try{
+      const setting=await api().getGlobalSetting('clube_ciclo_flexivel_v434'),active=setting&&setting.row&&parse(setting.row.valor).active;
+      if(!setting.ok||!active||!active.id)throw new Error('O ciclo ativo não foi confirmado no Cloudflare.');
+      if(text(active.mode||'single')!=='single')throw new Error('A inclusão neste canário cobre apenas ciclos de livro único.');
+      const result=await api().addClubParticipant(key,text(active.id));
+      if(!result.ok||!result.participant)throw new Error(text(result.error||'A inclusão não foi confirmada no Cloudflare.'));
+      try{if(typeof root.entrelV434ManageParticipants==='function')await root.entrelV434ManageParticipants()}catch(_){}
+      localSave();render();info('Participante adicionado',result.already_added?'A participação já estava registrada no ciclo.':'A participação foi registrada no Cloudflare com progresso inicial zero.');return true;
+    }finally{clubAddBusy.delete(key)}
+  }
   async function saveProgress(book, requestedPage) {
     if (!enabled('cf_library')) return false;
     if (!book) return false;
@@ -446,7 +460,9 @@
   if(typeof oldClubPresence==='function')root.entrelV434TogglePresence=function(ref){if(!enabled('cf_club_cycle'))return oldClubPresence.apply(this,arguments);return toggleClubParticipantPresence(ref).catch(error=>{info('Ação não confirmada',text(error&&error.message||error));return false})};
   const oldConfirmRemoveParticipant=root.entrelV434ConfirmRemoveParticipant;
   if(typeof oldConfirmRemoveParticipant==='function')root.entrelV434ConfirmRemoveParticipant=function(){if(!enabled('cf_club_cycle'))return oldConfirmRemoveParticipant.apply(this,arguments);return removeClubParticipant(root.__entrelV434RemoveTarget).catch(error=>{info('Remoção não confirmada',text(error&&error.message||error));return false})};
-  const clubMutationNames=['openDefineClubBookV163','saveClubCurrentBookV163','saveClubCurrentBookV47','saveClubCurrentBookV180','removeCurrentClubBookV163','deleteClubCurrentBookV47','entrelV434SaveCycle','entrelV434ChooseBook','entrelV434SaveChosenBook','entrelV434ConfirmBookChange','entrelV434AdminAdd','entrelV434ToggleMeetingConfirm','entrelV434ResolveDuplicates','entrelV432AskEndCycle','entrelV432EndCycle','leaveClubMonthV221'];
+  const oldAdminClubAdd=root.entrelV434AdminAdd;
+  if(typeof oldAdminClubAdd==='function')root.entrelV434AdminAdd=function(ref){if(!enabled('cf_club_cycle'))return oldAdminClubAdd.apply(this,arguments);return addClubParticipant(ref).catch(error=>{info('Inclusão não confirmada',text(error&&error.message||error));return false})};
+  const clubMutationNames=['openDefineClubBookV163','saveClubCurrentBookV163','saveClubCurrentBookV47','saveClubCurrentBookV180','removeCurrentClubBookV163','deleteClubCurrentBookV47','entrelV434SaveCycle','entrelV434ChooseBook','entrelV434SaveChosenBook','entrelV434ConfirmBookChange','entrelV434ToggleMeetingConfirm','entrelV434ResolveDuplicates','entrelV432AskEndCycle','entrelV432EndCycle','leaveClubMonthV221'];
   clubMutationNames.forEach(name=>{
     const original=root[name];
     if(typeof original!=='function'||original.__cfClubCycleGuard)return;

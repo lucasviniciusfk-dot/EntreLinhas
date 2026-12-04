@@ -279,9 +279,17 @@ A PR #4 permanece draft. O cutover depende da comparação byte a byte dos 1.089
 - Smoke test da v30: `/health` **200** com D1/R2/Auth prontos; listagem de participantes e remoção sem sessão retornaram **401**. O deploy e o smoke test não aplicaram migrations nem alteraram linhas D1/R2.
 - A gravação administrativa real com sessão Google na v30 ainda precisa ser validada no navegador; o smoke test sem sessão e os testes locais não substituem essa execução.
 
+## Continuação — inclusão administrativa de participante
+
+- A rota `POST /api/v1/admin/club/participants/add` agora permite que um administrador inclua uma conta D1 existente no ciclo ativo de livro único. Ela recusa outros ciclos, ciclos livres, contas removidas e registros inconsistentes ou duplicados.
+- A inclusão atualiza o espelho canônico de configuração com comparação do valor/timestamp e cria a linha D1 em lote. A participação começa na página 0, sem progresso, conclusão ou recompensa; histórico e espelho antigo são preservados. Reenvios concorrentes convergem para uma única participação.
+- O botão `entrelV434AdminAdd` no painel usa a API autenticada quando `cf_club_cycle=1` e `cf_admin=1`; o fluxo existente só é usado fora do canário.
+- Testes direcionados do Clube e cliente: **20/20**. Suíte completa: **61/61**. `npm run check` analisou **264** scripts/módulos e `git diff --check` passou. Ainda falta CI, atualizar a PR e publicar a próxima versão de staging; não houve deploy nem escrita de dados por esta implementação.
+- A inclusão se limita ao canário do ciclo de livro único. A validação autenticada manual na versão remota atual continua pendente.
+
 ### Próximos bloqueios antes do cutover
 
-- Migrar e validar os controles ainda pendentes do ciclo (edição do livro/ciclo, ciclo livre, presenças, correções/remoções de participantes e encerramento/histórico), além dos fluxos restantes nos outros domínios.
+- Migrar e validar os controles ainda pendentes do ciclo (edição do livro/ciclo, ciclo livre, confirmação de outras reuniões, correção de progresso, reconciliação de duplicidades e encerramento/histórico), além dos fluxos restantes nos outros domínios.
 - Comparar os bytes dos 1.089 objetos R2 com uma origem ou backup verificável; a tabela `storage.objects` do projeto Supabase continua sem linhas, então a igualdade integral ainda não foi provada.
 - Reexecutar a página de validação com sessão Google na versão atualizada e guardar o resultado/exportação verificável.
 - Manter PR #4 como draft e Supabase Auth como autenticação até a paridade de dados e domínio ser comprovada. Não houve cutover de produção.

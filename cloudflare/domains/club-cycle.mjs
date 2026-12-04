@@ -19,8 +19,44 @@ function isCurrentParticipant(config,userId){return (config.active?.participants
 
 export function handleClubCycle(request,env,context){
   const {uid,headers,isAdmin}=context,url=new URL(request.url);
-  if(!['/api/v1/club/participants','/api/v1/club/participants/me','/api/v1/admin/club/participants/presence','/api/v1/admin/club/participants/remove'].includes(url.pathname))return null;
+  if(!['/api/v1/club/participants','/api/v1/club/participants/me','/api/v1/admin/club/participants/presence','/api/v1/admin/club/participants/remove','/api/v1/admin/club/participants/add'].includes(url.pathname))return null;
   return result(headers,async()=>{
+    if(url.pathname==='/api/v1/admin/club/participants/add'&&request.method==='POST'){
+      requireAdmin(context);
+      const b=await body(request,8192),cycle=text(b.cycle_id,160,'Identificador do ciclo',true),userId=text(b.ref||b.user_id||b.usuario_id,160,'Participante',true);
+      const {record,source,config}=await clubCycleConfigRecord(env.DB),active=config.active;
+      if(!active||String(active.id||'')!==cycle||active.status&& !['active','ativo','em_andamento'].includes(String(active.status).toLowerCase()))throw new DomainError('O ciclo solicitado não está ativo.',409);
+      if(String(active.mode||'single')!=='single')throw new DomainError('A inclusão neste canário está disponível apenas para o ciclo de livro único.',409);
+      if((Array.isArray(active.removedUserIds)?active.removedUserIds:[]).includes(userId))throw new DomainError('A conta foi removida deste ciclo; a administração precisa reconciliá-la antes de adicionar novamente.',409);
+      const matches=(active.participants||[]).filter(p=>participantUserId(p)===userId),rows=await all(env.DB,"SELECT id,livro_id,usuario_id,usuario_nome,pagina_atual,progresso_pct,finalizado,recompensa_recebida,xp_recebido,criado_em,atualizado_em,ciclo_id FROM clube_livro_participantes WHERE livro_id='atual' AND ciclo_id=? AND usuario_id=? ORDER BY atualizado_em DESC,id LIMIT 3",cycle,userId);
+      if(matches.length>1||rows.length>1)throw new DomainError('Há participações duplicadas; resolva a duplicidade antes de adicionar.',409);
+      if(matches.length===1&&matches[0]?.active===false)throw new DomainError('A participação está marcada como inativa na configuração; reconcilie os dados antes de adicionar.',409);
+      if(matches.length===1&&rows.length===1)return reply(headers,{cycle_id:cycle,participant:rows[0],already_added:true});
+      if(matches.length||rows.length)throw new DomainError('A participação já existe somente em um dos registros do ciclo; reconcilie os dados antes de continuar.',409);
+      const member=await first(env.DB,'SELECT id,nome,email FROM usuarios WHERE id=? LIMIT 1',userId);if(!member)throw new DomainError('A conta não foi encontrada no D1.',404);
+      const book=await first(env.DB,"SELECT id,titulo,paginas_total,ativo,status FROM clube_livro_atual WHERE id='atual' LIMIT 1");
+      if(!book||Number(book.ativo)===0||/encerr|arquiv|inativ/i.test(String(book.status||'')))throw new DomainError('O Livro do Clube ativo não está disponível.',409);
+      const rowId=crypto.randomUUID(),at=stamp(),name=String(member.nome||member.email?.split('@')[0]||'Membro'),total=Math.max(1,Number(book.paginas_total)||1),participant={id:rowId,userId,userName:name,page:0,totalPages:total,progress:0,finished:false,rewarded:false,active:true,meeting:{confirmed:false,present:false,confirmedAt:'',presentAt:''}};
+      active.participants=[...(Array.isArray(active.participants)?active.participants:[]),participant];active.stats=clubStats(active.participants,active.stats);
+      const nextValue=JSON.stringify(config),oldValue=typeof record?.value==='string'?record.value:JSON.stringify(record?.value??{}),oldUpdated=String(record?.updated_at||'');
+      const existsAfterWrite=source==='scoped'
+        ?"EXISTS(SELECT 1 FROM scoped_settings WHERE scope='global' AND owner_id='global' AND key=? AND value=? AND updated_at=?)"
+        :"EXISTS(SELECT 1 FROM app_configuracoes WHERE usuario_id=? AND id=? AND chave=? AND valor=? AND atualizado_em=?)";
+      const configUpdate=source==='scoped'
+        ?env.DB.prepare("UPDATE scoped_settings SET value=?,updated_at=? WHERE scope='global' AND owner_id='global' AND key=? AND value=? AND COALESCE(updated_at,'')=? AND NOT EXISTS(SELECT 1 FROM clube_livro_participantes WHERE livro_id='atual' AND ciclo_id=? AND usuario_id=?)").bind(nextValue,at,CONFIG_KEY,oldValue,oldUpdated,cycle,userId)
+        :env.DB.prepare("UPDATE app_configuracoes SET valor=?,atualizado_em=? WHERE usuario_id=? AND id=? AND chave=? AND valor=? AND COALESCE(atualizado_em,'')=? AND NOT EXISTS(SELECT 1 FROM clube_livro_participantes WHERE livro_id='atual' AND ciclo_id=? AND usuario_id=?)").bind(nextValue,at,record?.usuario_id,record?.id,CONFIG_KEY,oldValue,oldUpdated,cycle,userId);
+      const rowInsert=env.DB.prepare("INSERT INTO clube_livro_participantes(id,livro_id,usuario_id,usuario_nome,pagina_atual,progresso_pct,xp_recebido,criado_em,atualizado_em,finalizado,recompensa_recebida,ciclo_id) SELECT ?,'atual',?,?,0,0,0,?,?,0,0,? WHERE "+existsAfterWrite+" AND NOT EXISTS(SELECT 1 FROM clube_livro_participantes WHERE livro_id='atual' AND ciclo_id=? AND usuario_id=?)");
+      const rowStatement=source==='scoped'?rowInsert.bind(rowId,userId,name,at,at,cycle,CONFIG_KEY,nextValue,at,cycle,userId):rowInsert.bind(rowId,userId,name,at,at,cycle,record?.usuario_id,record?.id,CONFIG_KEY,nextValue,at,cycle,userId);
+      const saved=await env.DB.batch([configUpdate,rowStatement]);
+      if(Number(saved[0]?.meta?.changes)!==1||Number(saved[1]?.meta?.changes)!==1){
+        const latestConfig=await activeClubCycle(env.DB),latestMatches=(latestConfig.active?.participants||[]).filter(p=>participantUserId(p)===userId),latestRows=await all(env.DB,"SELECT id,livro_id,usuario_id,usuario_nome,pagina_atual,progresso_pct,finalizado,recompensa_recebida,xp_recebido,criado_em,atualizado_em,ciclo_id FROM clube_livro_participantes WHERE livro_id='atual' AND ciclo_id=? AND usuario_id=? LIMIT 3",cycle,userId);
+        if(latestMatches.length===1&&latestRows.length===1)return reply(headers,{cycle_id:cycle,participant:latestRows[0],already_added:true});
+        throw new DomainError('A configuração ou participação mudou; atualize os dados antes de tentar novamente.',409);
+      }
+      const savedRow=await first(env.DB,"SELECT id,livro_id,ciclo_id,usuario_id,usuario_nome,pagina_atual,progresso_pct,finalizado,recompensa_recebida,xp_recebido,criado_em,atualizado_em FROM clube_livro_participantes WHERE id=? AND ciclo_id=? AND usuario_id=? LIMIT 1",rowId,cycle,userId);
+      if(!savedRow)throw new DomainError('A participação D1 não foi confirmada.',409);
+      return reply(headers,{cycle_id:cycle,participant:savedRow,already_added:false},201);
+    }
     if(url.pathname==='/api/v1/admin/club/participants/remove'&&request.method==='POST'){
       requireAdmin(context);
       const b=await body(request,8192),cycle=text(b.cycle_id,160,'Identificador do ciclo',true),ref=text(b.ref||b.user_id||b.usuario_id,160,'Participante',true);
