@@ -248,18 +248,29 @@ export function handleClubCycle(request,env,context){
       const {record,source,config}=await clubCycleConfigRecord(env.DB),active=config.active;
       if(!active||String(active.id||'')!==cycle||active.status&&!['active','ativo','em_andamento'].includes(String(active.status).toLowerCase()))throw new DomainError('O ciclo solicitado não está ativo.',409);
       if(String(active.mode||'single')!=='single')throw new DomainError('A edição do encontro neste canário cobre apenas ciclos de livro único.',409);
-      const current=object(active.meeting);
+      const current=object(active.meeting),bookMirror=await first(env.DB,"SELECT data_encontro,local_encontro FROM clube_livro_atual WHERE id='atual' LIMIT 1");
+      if(!bookMirror)throw new DomainError('O livro ativo do ciclo não está disponível para edição do encontro.',409);
+      const currentDate=String(current.date||active.book?.meetingDate||''),currentPlace=String(current.place||active.book?.place||'');
+      if(String(bookMirror.data_encontro||'')!==currentDate||String(bookMirror.local_encontro||'')!==currentPlace)throw new DomainError('Os dados do encontro divergem do Livro do Clube; reconcilie o ciclo antes de editar.',409);
       for(const key of ['cover','albumId'])if(Object.prototype.hasOwnProperty.call(input,key)&&String(input[key]||'')!==String(current[key]||''))throw new DomainError('A alteração da capa ou do álbum do encontro ainda não está migrada.',409);
-      const meeting={...current,...fields},matches=Object.keys(fields).every(key=>String(current[key]??'')===fields[key]);
+      const meeting={...current,date:Object.prototype.hasOwnProperty.call(fields,'date')?fields.date:currentDate,place:Object.prototype.hasOwnProperty.call(fields,'place')?fields.place:currentPlace,...fields},matches=Object.keys(fields).every(key=>String(current[key]??'')===fields[key]);
       if(matches)return reply(headers,{cycle_id:cycle,meeting:current,already_set:true,updated_at:String(record?.updated_at||'')});
       active.meeting=meeting;
       const oldValue=typeof record?.value==='string'?record.value:JSON.stringify(record?.value??{}),oldUpdated=String(record?.updated_at||''),at=stamp(),nextValue=JSON.stringify(config);
-      const write=source==='scoped'
-        ?await env.DB.prepare("UPDATE scoped_settings SET value=?,updated_at=? WHERE scope='global' AND owner_id='global' AND key=? AND value=? AND COALESCE(updated_at,'')=?").bind(nextValue,at,CONFIG_KEY,oldValue,oldUpdated).run()
-        :await env.DB.prepare("UPDATE app_configuracoes SET valor=?,atualizado_em=? WHERE usuario_id=? AND id=? AND chave=? AND valor=? AND COALESCE(atualizado_em,'')=?").bind(nextValue,at,record?.usuario_id,record?.id,CONFIG_KEY,oldValue,oldUpdated).run();
-      if(Number(write.meta?.changes)!==1){
-        const latest=await activeClubCycle(env.DB),latestMeeting=object(latest.active?.meeting);
-        if(String(latest.active?.id||'')===cycle&&Object.keys(fields).every(key=>String(latestMeeting[key]??'')===fields[key]))return reply(headers,{cycle_id:cycle,meeting:latestMeeting,already_set:true,updated_at:''});
+      const settingsUpdate=source==='scoped'
+        ?env.DB.prepare("UPDATE scoped_settings SET value=?,updated_at=? WHERE scope='global' AND owner_id='global' AND key=? AND value=? AND COALESCE(updated_at,'')=? AND EXISTS(SELECT 1 FROM clube_livro_atual WHERE id='atual')").bind(nextValue,at,CONFIG_KEY,oldValue,oldUpdated)
+        :env.DB.prepare("UPDATE app_configuracoes SET valor=?,atualizado_em=? WHERE usuario_id=? AND id=? AND chave=? AND valor=? AND COALESCE(atualizado_em,'')=? AND EXISTS(SELECT 1 FROM clube_livro_atual WHERE id='atual')").bind(nextValue,at,record?.usuario_id,record?.id,CONFIG_KEY,oldValue,oldUpdated);
+      const syncBookMirror=meeting.date!==currentDate||meeting.place!==currentPlace;
+      let write;
+      if(syncBookMirror){
+        const mirrorUpdate=source==='scoped'
+          ?env.DB.prepare("UPDATE clube_livro_atual SET data_encontro=?,local_encontro=?,atualizado_em=? WHERE id='atual' AND EXISTS(SELECT 1 FROM scoped_settings WHERE scope='global' AND owner_id='global' AND key=? AND value=? AND updated_at=?)").bind(meeting.date||null,meeting.place,at,CONFIG_KEY,nextValue,at)
+          :env.DB.prepare("UPDATE clube_livro_atual SET data_encontro=?,local_encontro=?,atualizado_em=? WHERE id='atual' AND EXISTS(SELECT 1 FROM app_configuracoes WHERE usuario_id=? AND id=? AND chave=? AND valor=? AND atualizado_em=?)").bind(meeting.date||null,meeting.place,at,record?.usuario_id,record?.id,CONFIG_KEY,nextValue,at);
+        write=await env.DB.batch([settingsUpdate,mirrorUpdate]);
+      }else write=[await settingsUpdate.run()];
+      if(Number(write[0]?.meta?.changes)!==1||syncBookMirror&&Number(write[1]?.meta?.changes)!==1){
+        const latest=await activeClubCycle(env.DB),latestMeeting=object(latest.active?.meeting),latestDate=String(latestMeeting.date||latest.active?.book?.meetingDate||''),latestPlace=String(latestMeeting.place||latest.active?.book?.place||''),latestMirror=await first(env.DB,"SELECT data_encontro,local_encontro FROM clube_livro_atual WHERE id='atual' LIMIT 1");
+        if(String(latest.active?.id||'')===cycle&&Object.keys(fields).every(key=>String(latestMeeting[key]??'')===fields[key])&&latestMirror&&String(latestMirror.data_encontro||'')===latestDate&&String(latestMirror.local_encontro||'')===latestPlace)return reply(headers,{cycle_id:cycle,meeting:latestMeeting,already_set:true,updated_at:''});
         throw new DomainError('A configuração do ciclo mudou; atualize os dados antes de salvar o encontro.',409);
       }
       return reply(headers,{cycle_id:cycle,meeting,already_set:false,updated_at:at});
