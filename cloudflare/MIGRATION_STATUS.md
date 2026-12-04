@@ -237,6 +237,7 @@ A PR #4 permanece draft. O cutover depende da comparação byte a byte dos 1.089
 - Verificação HTTP após o deploy: `/health` 200 com D1/R2/Auth prontos; participantes, pedido de finalização e fila administrativa sem sessão 401; preflight CORS do preview 204 com `Authorization` e `Content-Type` permitidos.
 - GitHub Actions runs `47356039216` (push) e `47356053113` (pull request) passaram. Os dois previews Netlify para `521025b` também passaram. Testes locais: 53/53; `npm run check`: 264 scripts/módulos; `git diff --check` passou.
 - A versão 27 ainda precisa do teste Google autenticado manual. O resultado relatado anteriormente para a versão 25 não valida esta versão nem substitui um relatório capturado. Produção continua inalterada e a PR #4 permanece draft.
+- A página `cloudflare-validation.html` foi ampliada para consultar, depois do login, o livro atual, o ciclo ativo de livro único e os participantes no D1, conferindo título e páginas. Essa checagem do Clube é somente leitura; o relatório JSON da página é a evidência manual esperada para o preview atualizado.
 
 ### Próximos bloqueios antes do cutover
 
