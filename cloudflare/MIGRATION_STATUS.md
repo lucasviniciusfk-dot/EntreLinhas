@@ -239,20 +239,27 @@ A PR #4 permanece draft. O cutover depende da comparação byte a byte dos 1.089
 - A versão 27 ainda precisa do teste Google autenticado manual. O resultado relatado anteriormente para a versão 25 não valida esta versão nem substitui um relatório capturado. Produção continua inalterada e a PR #4 permanece draft.
 - A página `cloudflare-validation.html` foi ampliada para consultar, depois do login, o livro atual, o ciclo ativo de livro único e os participantes no D1, conferindo título e páginas. Essa checagem do Clube é somente leitura; o relatório JSON da página é a evidência manual esperada para o preview atualizado.
 
-## Continuação local — conclusão administrativa do ciclo do Clube
+## Continuação — conclusão administrativa do ciclo do Clube
 
 - A ação administrativa de concluir/desfazer conclusão agora usa `POST /api/v1/admin/club/finish-participant` no canário, limitada ao ciclo ativo de livro único e a uma participação D1 daquele ciclo.
 - A operação recebe uma ação explícita (`finish` ou `undo`), para reenvios não alternarem o estado acidentalmente. A recompensa mantém claim idempotente; desfazer conclusão não retira XP/Estrelinhas já concedidos.
 - O painel administrativo de participantes pode ser aberto no canário para essa ação. Edição de livro/ciclo, ciclo livre, presença, correção/remoção de participantes e encerramento/histórico continuam bloqueados.
-- Validação local: `npm test` **55/55**, `npm run check` compilou **264 scripts/módulos** e `git diff --check` passou. Ainda não foi publicado em staging neste registro.
-- A mudança está apenas no branch da PR e será publicada somente no Worker de staging; o fluxo normal permanece no Supabase e produção não foi alterada.
+- Validação local: `npm test` **55/55**, `npm run check` compilou **264 scripts/módulos** e `git diff --check` passou. A implementação foi publicada na versão 28 de staging, registrada abaixo.
+- A mudança está no branch da PR e no Worker de staging; o fluxo padrão permanece no Supabase/Auth e produção não foi alterada.
 
 ## Hardening de revisão concorrente de desafios — 2026-12-04
 
 - O CI da PR encontrou que duas aprovações simultâneas podiam inserir uma notificação e um log administrativos duplicados quando as revisões recebiam o mesmo timestamp.
 - A revisão agora grava um token único no registro em processamento e exige esse token em cada gravação derivada (claim, progresso, status, notificação e log). Reenvios sem o token vencedor não geram efeitos laterais.
 - O teste de concorrência confere uma única recompensa, uma notificação e um log para a aprovação; a suíte local passou **55/55**, `npm run check` compilou **264 scripts/módulos** e `git diff --check` passou.
-- A correção precisa passar novamente no GitHub Actions da PR antes de publicar em staging.
+- A correção passou nos GitHub Actions do push (`47371166432`) e da PR (`47371185678`); os previews Netlify `imaginative-biscotti-5dfac8` e `entrelinhasoff` também passaram.
+
+### Publicação em staging — versão 28
+
+- O commit `d67f1577fc52ebc80566a4b3e343ccde2c2472d8` foi enviado como versão 28 (`5f285bc3-5e1e-40b7-a264-751dcfb32112`) do Worker `entrelinhas-api-staging`, deployment `e038addd-8acc-4e4e-a87a-52f9cf899fe0`, em `2026-12-04T16:09:36Z`, com 100% do tráfego do Worker de staging.
+- Foram publicados os 12 módulos. Os bindings D1, R2 e Supabase Auth, a compatibilidade `2026-11-09` e as configurações de observabilidade, logs, traces e redaction foram preservados. O deployment atual pode ser revertido para a versão 27 (`2e219da3-e9c5-485a-94a1-047697f80870`).
+- Smoke test remoto: `/health` retornou **200** com D1, R2 e Auth prontos; `GET /api/v1/club/participants` e `POST /api/v1/admin/club/finish-participant`, sem sessão, retornaram **401**. Nenhuma migration foi aplicada e nenhuma linha D1/R2 foi alterada pelo deploy ou pelo smoke test.
+- A versão 28 ainda precisa do teste Google autenticado com relatório capturado. A publicação e os smoke tests não validam as gravações funcionais com a sessão real, não fecham os fluxos pendentes e não autorizam cutover de produção.
 
 ### Próximos bloqueios antes do cutover
 
