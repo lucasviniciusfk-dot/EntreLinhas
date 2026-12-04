@@ -265,7 +265,10 @@ A PR #4 permanece draft. O cutover depende da comparação byte a byte dos 1.089
 
 - O canário adiciona `POST /api/v1/admin/club/participants/presence`, restrito a administradores, participação D1 do ciclo ativo de livro único e valor booleano explícito. Repetições do mesmo estado são idempotentes; atualizações usam guarda sobre o espelho de configuração mais recente, preservando o espelho antigo sem sobrescrevê-lo.
 - `entrelV434TogglePresence` usa o cliente autenticado do Worker quando `cf_club_cycle=1` e exige também `cf_admin=1`; o painel recarrega após confirmar a gravação. Os demais controles administrativos continuam bloqueados.
-- A suíte local passou **57/57**, `npm run check` compilou **264 scripts/módulos** e `git diff --check` passou. A nova rota está somente no branch; aguarda CI e publicação em staging.
+- A suíte local passou **57/57**; após o ajuste final da guarda de escopo, os testes direcionados do Clube/cliente passaram **16/16**. `npm run check` compilou **264 scripts/módulos** e `git diff --check` passou. GitHub Actions runs `47375352503` (push) e `47375365774` (PR) passaram; os dois previews Netlify do head `077a61d` passaram.
+- O commit `077a61d81735d2359301ea836bb5c2f58eba50d0` foi publicado como Worker v29 (`1cdedc0e-5226-479d-b9ca-e356ddfa963b`), deployment `6a0d7934-ab85-4cdb-a5ed-1b931b024410`, em `2026-12-04T16:25:22Z`, com 100% do tráfego de staging. A v28 (`5f285bc3-5e1e-40b7-a264-751dcfb32112`) está preservada como rollback; os 12 módulos e bindings/configurações foram preservados.
+- Smoke test da v29: `/health` **200** com D1/R2/Auth prontos; participantes, conclusão administrativa e presença administrativa sem sessão retornaram **401**. O deploy e o smoke test não aplicaram migrations nem alteraram linhas em D1/R2.
+- A validação Google autenticada desta versão continua pendente. O teste HTTP sem sessão não substitui uma gravação real de presença pela sessão administrativa.
 
 ### Próximos bloqueios antes do cutover
 
