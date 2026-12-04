@@ -230,6 +230,14 @@ A PR #4 permanece draft. O cutover depende da comparação byte a byte dos 1.089
 - Validação local desta continuação: `npm test` **53/53**, `npm run check` compilou **264 scripts/módulos**, e `git diff --check` passou. Isso não substitui o login Google nem a execução autenticada no staging remoto.
 - A alteração do espelho foi feita apenas em D1 de staging e a versão anterior foi preservada em R2 privado. Nenhum dado da origem Supabase ou de produção foi escrito. O teste de usuário da versão 26 e a validação autenticada desta nova versão continuam pendentes; esta entrega não fecha a migração integral nem autoriza cutover.
 
+### Publicação em staging — versão 27
+
+- O commit `521025b7a5769e96111a8837a388d31b7b7bbc52` foi publicado no Worker `entrelinhas-api-staging` como versão 27 (`2e219da3-e9c5-485a-94a1-047697f80870`), deployment `f7c0def2-6731-4ef7-afdf-f73a7ebf512c`, em `2026-12-04T14:41:56.935567Z`, com 100% do tráfego de staging. A versão 26 (`7ac38966-ad7c-47be-92b5-280fcb01201d`) permanece como rollback.
+- Os 12 módulos foram enviados do commit revisado. Os bindings D1, R2 e Supabase Auth, a compatibilidade `2026-11-09`, os logs, traces e redaction de query strings foram preservados. Nenhuma migration foi aplicada nem linha D1/R2 foi escrita durante o deploy; o único ajuste de dados desta continuação foi a sincronização do ciclo registrada acima.
+- Verificação HTTP após o deploy: `/health` 200 com D1/R2/Auth prontos; participantes, pedido de finalização e fila administrativa sem sessão 401; preflight CORS do preview 204 com `Authorization` e `Content-Type` permitidos.
+- GitHub Actions runs `47356039216` (push) e `47356053113` (pull request) passaram. Os dois previews Netlify para `521025b` também passaram. Testes locais: 53/53; `npm run check`: 264 scripts/módulos; `git diff --check` passou.
+- A versão 27 ainda precisa do teste Google autenticado manual. O resultado relatado anteriormente para a versão 25 não valida esta versão nem substitui um relatório capturado. Produção continua inalterada e a PR #4 permanece draft.
+
 ### Próximos bloqueios antes do cutover
 
 - Migrar e validar os controles administrativos do ciclo (edição do livro, ciclo livre, presenças, correções/remoções de participantes e encerramento/histórico), além dos fluxos restantes nos outros domínios.
