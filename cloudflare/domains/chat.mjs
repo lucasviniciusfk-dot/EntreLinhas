@@ -9,7 +9,57 @@ export async function handleChat(request,env,{uid,headers,isAdmin}) {
     const b=JSON.parse(text||'{}');if(!b||typeof b!=='object'||Array.isArray(b))throw new TypeError('Formato inválido.');return b;
   }
   function text(v,max=4000){if(typeof v!=='string'||!v.trim()||v.trim().length>max)throw new TypeError('Texto da mensagem inválido.');return v.trim();}
+  function pinFields(b){
+    if(!b||typeof b!=='object'||Array.isArray(b))throw new TypeError('Formato inválido.');
+    const title=text(b.title,160),icon=typeof b.icon==='string'&&b.icon.trim()?b.icon.trim().slice(0,32):'📌';
+    const description=typeof b.text==='string'?b.text.trim().slice(0,2000):'';
+    const target=typeof b.target==='string'?b.target.trim():'club';
+    if(!['club','books','ranking','photos','admin','chat','profile','medals'].includes(target))throw new TypeError('Destino do fixado inválido.');
+    return {icon,title,text:description,target};
+  }
   try {
+    if(path==='/api/v1/chat/pins'&&request.method==='GET'){
+      const rows=await env.DB.prepare("SELECT * FROM chat_mensagens WHERE fixada=1 AND COALESCE(removida,0)=0 AND COALESCE(apagada,0)=0 ORDER BY criado_em DESC,id DESC LIMIT 30").all();
+      return reply({ok:true,pins:(rows.results||[]).map(shape)});
+    }
+    if(path==='/api/v1/chat/pins'&&request.method==='POST'){
+      if(!isAdmin)return reply({ok:false,error:'Acesso administrativo necessário.'},403);
+      const b=await body(),fields=pinFields(b),id=b.id===undefined?crypto.randomUUID():text(b.id,128);
+      if(!/^[a-zA-Z0-9_-]+$/.test(id))return reply({ok:false,error:'Identificador do fixado inválido.'},400);
+      const user=await env.DB.prepare('SELECT nome FROM usuarios WHERE id=?').bind(uid).first(),at=new Date().toISOString();
+      const dados=JSON.stringify({tipo:'pin',...fields});
+      const inserted=await env.DB.prepare("INSERT INTO chat_mensagens(id,usuario_id,mensagem,fixada,criado_em,editada,apagada,atualizado_em,reacoes,reagido_por,curtidas,nome,texto,removida,dados) VALUES(?,?,?,1,?,0,0,?,'{}','[]','[]',?,?,0,?) ON CONFLICT(id) DO NOTHING").bind(id,uid,fields.title,at,at,user?.nome||'Admin',fields.text,dados).run();
+      if(Number(inserted.meta?.changes)!==1)return reply({ok:false,error:'Este identificador já está em uso.'},409);
+      const saved=await env.DB.prepare('SELECT * FROM chat_mensagens WHERE id=? AND usuario_id=? AND fixada=1').bind(id,uid).first();
+      if(!saved)return reply({ok:false,error:'Gravação do fixado não confirmada.'},409);
+      return reply({ok:true,pin:shape(saved)},201);
+    }
+    const pinRoute=path.match(/^\/api\/v1\/chat\/pins\/([^/]+)$/);
+    if(pinRoute){
+      if(!isAdmin)return reply({ok:false,error:'Acesso administrativo necessário.'},403);
+      const id=decodeURIComponent(pinRoute[1]),row=await env.DB.prepare('SELECT * FROM chat_mensagens WHERE id=? AND fixada=1 AND COALESCE(removida,0)=0 AND COALESCE(apagada,0)=0').bind(id).first();
+      if(!row)return reply({ok:false,error:'Fixado não encontrado.'},404);
+      const at=new Date().toISOString();
+      if(request.method==='PATCH'){
+        const fields=pinFields(await body()),dados=JSON.stringify({...object(row.dados),tipo:'pin',...fields});
+        await env.DB.prepare('UPDATE chat_mensagens SET mensagem=?,texto=?,dados=?,atualizado_em=? WHERE id=? AND fixada=1 AND COALESCE(removida,0)=0 AND COALESCE(apagada,0)=0').bind(fields.title,fields.text,dados,at,id).run();
+        const saved=await env.DB.prepare('SELECT * FROM chat_mensagens WHERE id=? AND fixada=1 AND COALESCE(removida,0)=0 AND COALESCE(apagada,0)=0').bind(id).first();
+        if(!saved)return reply({ok:false,error:'Atualização do fixado não confirmada.'},409);
+        return reply({ok:true,pin:shape(saved)});
+      }
+      if(request.method==='DELETE'){
+        const info=object(row.dados),isCard=info.tipo==='pin';
+        await env.DB.prepare('UPDATE chat_mensagens SET fixada=0,removida=?,apagada=?,atualizado_em=? WHERE id=? AND fixada=1').bind(isCard?1:(row.removida||0),isCard?1:(row.apagada||0),at,id).run();
+        return reply({ok:true,id,removed:true,archived:isCard});
+      }
+      return reply({ok:false,error:'Método não permitido.'},405);
+    }
+    if(path==='/api/v1/chat/pins'&&request.method==='DELETE'){
+      if(!isAdmin)return reply({ok:false,error:'Acesso administrativo necessário.'},403);
+      const at=new Date().toISOString();
+      await env.DB.prepare("UPDATE chat_mensagens SET fixada=0,removida=CASE WHEN json_valid(COALESCE(dados,'{}')) AND json_extract(dados,'$.tipo')='pin' THEN 1 ELSE COALESCE(removida,0) END,apagada=CASE WHEN json_valid(COALESCE(dados,'{}')) AND json_extract(dados,'$.tipo')='pin' THEN 1 ELSE COALESCE(apagada,0) END,atualizado_em=? WHERE fixada=1 AND COALESCE(removida,0)=0 AND COALESCE(apagada,0)=0").bind(at).run();
+      return reply({ok:true,removed:true});
+    }
     if(path==='/api/v1/chat/messages'&&request.method==='GET'){
       const raw=url.searchParams.get('limit'),limit=raw===null?250:Math.max(1,Math.min(1000,Math.floor(Number(raw)||1)));
       const before=url.searchParams.get('before'),beforeId=url.searchParams.get('before_id');
