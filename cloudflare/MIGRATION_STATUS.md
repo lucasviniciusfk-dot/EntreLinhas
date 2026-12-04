@@ -284,8 +284,10 @@ A PR #4 permanece draft. O cutover depende da comparação byte a byte dos 1.089
 - A rota `POST /api/v1/admin/club/participants/add` agora permite que um administrador inclua uma conta D1 existente no ciclo ativo de livro único. Ela recusa outros ciclos, ciclos livres, contas removidas e registros inconsistentes ou duplicados.
 - A inclusão atualiza o espelho canônico de configuração com comparação do valor/timestamp e cria a linha D1 em lote. A participação começa na página 0, sem progresso, conclusão ou recompensa; histórico e espelho antigo são preservados. Reenvios concorrentes convergem para uma única participação.
 - O botão `entrelV434AdminAdd` no painel usa a API autenticada quando `cf_club_cycle=1` e `cf_admin=1`; o fluxo existente só é usado fora do canário.
-- Testes direcionados do Clube e cliente: **20/20**. Suíte completa: **61/61**. `npm run check` analisou **264** scripts/módulos e `git diff --check` passou. Ainda falta CI, atualizar a PR e publicar a próxima versão de staging; não houve deploy nem escrita de dados por esta implementação.
-- A inclusão se limita ao canário do ciclo de livro único. A validação autenticada manual na versão remota atual continua pendente.
+- Testes direcionados do Clube e cliente: **20/20**. Suíte completa: **61/61**. `npm run check` analisou **264** scripts/módulos e `git diff --check` passou. GitHub Actions runs `47379554597` (push) e `47379566614` (PR) passaram; os dois previews Netlify do commit `67508d8` ficaram prontos.
+- O commit `67508d81079dd7bc38d825de3535579843d6d48f` foi publicado como Worker v31 (`469a5dcf-7047-46b1-a6c4-4d4c857d30a1`), deployment `9640964d-e04f-4bf1-96a4-d3c24e64376e`, em `2026-12-04T16:51:53Z`, com 100% do tráfego de staging. Os 12 módulos, bindings D1/R2/Supabase Auth, compatibilidade `2026-11-09` e observabilidade foram preservados. A v30 (`c8bd352e-e4ce-4ccf-85b8-cfca8f085a6b`) está preservada como rollback.
+- Smoke test da v31: `/health` **200** com D1/R2/Auth prontos; listagem de participantes e inclusão administrativa sem sessão retornaram **401**. O deploy e o smoke test não aplicaram migrations nem alteraram linhas D1/R2.
+- A inclusão se limita ao canário do ciclo de livro único. A gravação administrativa real com sessão Google na v31 continua pendente.
 
 ### Próximos bloqueios antes do cutover
 
