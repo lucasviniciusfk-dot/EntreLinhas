@@ -296,7 +296,10 @@ A PR #4 permanece draft. O cutover depende da comparação byte a byte dos 1.089
 - A confirmação compara o espelho canônico e preserva os outros dados do encontro, participantes e histórico. A primeira confirmação pode criar a participação em D1 junto à configuração; se a configuração e D1 divergirem, há conflito para reconciliação explícita.
 - O prazo de confirmação do encontro também é verificado no Worker; uma chamada direta à API após o prazo recebe conflito, mesmo que ignore o botão ocultado na interface.
 - Os botões de participação e confirmação usam o cliente autenticado e atualizam a tela com o resultado do Worker. O modo de leitura livre continua fora deste fluxo.
-- Testes direcionados do Clube e cliente: **23/23**. Suíte completa: **64/64** em execução serial após uma falha temporária `ENOBUFS` do Miniflare na rodada paralela. `npm run check` analisou **264** scripts/módulos e `git diff --check` passou. A publicação no branch, CI, previews e staging ainda está pendente; nenhum dado remoto foi alterado por esta implementação.
+- Testes direcionados do Clube e cliente: **23/23**. Suíte completa: **64/64** em execução serial; os dois workflows GitHub do commit também passaram. `npm run check` analisou **264** scripts/módulos e `git diff --check` passou. Os previews Netlify dos projetos `entrelinhasoff` e `imaginative-biscotti-5dfac8` ficaram prontos.
+- O commit `300d80588faf262deafb7da4d45554451fbd1947` foi publicado como Worker v32 (`e88461ac-8d34-4d29-a299-62edc9f738b7`), deployment `8867b06d-929f-4b37-abfe-d3d49e6fcc64`, em `2026-12-04T17:30:02Z`, com 100% do tráfego de staging. Os 12 módulos, bindings D1/R2/Supabase Auth, compatibilidade `2026-11-09` e observabilidade foram preservados; a v31 (`469a5dcf-7047-46b1-a6c4-4d4c857d30a1`) permanece disponível para rollback.
+- Smoke da v32: `/health` **200** com D1/R2 prontos; autoinscrição e confirmação de encontro sem sessão retornaram **401**. Nenhuma migration ou linha de negócio em D1/R2 foi alterada; a tabela temporária de transporte foi removida.
+- A validação autenticada destas operações com sessão Google continua pendente; não houve cutover de produção.
 
 ### Próximos bloqueios antes do cutover
 
